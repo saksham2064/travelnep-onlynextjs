@@ -1,0 +1,110 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@theme inline {
+  --font-display: var(--font-bricolage), "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-jakarta), "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    background-color: #f8fafc;
+    color: #0f172a;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  button:not(:disabled),
+  a[href],
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+
+  *:focus-visible {
+    outline: 2px solid #b91c1c;
+    outline-offset: 2px;
+  }
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Leaflet editorial frame tweaks */
+.leaflet-container {
+  font-family: var(--font-sans);
+  z-index: 1;
+}
+
+/* Print container for safe textContent-only PDF export */
+#nc-print-root {
+  display: none;
+}
+
+@media print {
+  body > *:not(#nc-print-root) {
+    display: none !important;
+  }
+  #nc-print-root {
+    display: block !important;
+    padding: 24px 32px;
+    color: #0f172a;
+    background: #ffffff;
+    font-family: var(--font-sans);
+    line-height: 1.6;
+  }
+  #nc-print-root h1 {
+    font-family: var(--font-display);
+    font-size: 24px;
+    font-weight: 700;
+    margin: 0 0 8px 0;
+    color: #0f172a;
+    border-bottom: 1px solid #cbd5e1;
+    padding-bottom: 8px;
+  }
+  #nc-print-root .nc-print-meta {
+    font-size: 12px;
+    color: #475569;
+    margin-bottom: 20px;
+  }
+  #nc-print-root h2 {
+    font-family: var(--font-display);
+    font-size: 16px;
+    font-weight: 600;
+    margin: 18px 0 6px 0;
+    color: #0f172a;
+    page-break-after: avoid;
+  }
+  #nc-print-root p,
+  #nc-print-root li {
+    font-size: 13px;
+    margin: 4px 0;
+    color: #1e293b;
+    white-space: pre-wrap;
+  }
+  #nc-print-root ul {
+    padding-left: 18px;
+    margin: 4px 0 10px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

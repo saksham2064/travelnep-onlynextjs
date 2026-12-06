@@ -1,0 +1,773 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Reusable Global Helpers
+    // ------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSlug(slug) {
+      return slug is string && slug.size() >= 2 && slug.size() <= 120 && slug.matches('^[a-z0-9\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && request.auth.token.email == 'sakshampaudel58@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidStringList(val, maxSize) {
+      return val is list
+        && val.size() <= maxSize
+        && (val.size() == 0 || (val[0] is string && val[0].size() <= 160));
+    }
+
+    function isValidNepalCoord(lat, lng) {
+      return (lat is number) && (lng is number)
+        && lat >= 26.0 && lat <= 31.0
+        && lng >= 80.0 && lng <= 89.0;
+    }
+
+    function isProUser() {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/user_wallets/$(request.auth.uid))
+        && get(/databases/$(database)/documents/user_wallets/$(request.auth.uid)).data.plan_tier == 'pro'
+        && get(/databases/$(database)/documents/user_wallets/$(request.auth.uid)).data.subscription_expires_at is timestamp
+        && get(/databases/$(database)/documents/user_wallets/$(request.auth.uid)).data.subscription_expires_at > request.time;
+    }
+
+    // ------------------------------------------------------------------
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // ------------------------------------------------------------------
+    function isValidAdmin(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedAt'])
+        && isValidId(data.uid)
+        && isValidString(data.email, 3, 200)
+        && data.grantedAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'accountType', 'country', 'visitorType',
+          'preferredDates', 'travelersCount', 'budgetTier', 'tripDurationDays',
+          'accommodationType', 'travelPace', 'transportPref', 'interests',
+          'accessibilityNotes', 'language', 'onboardingCompleted', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'accountType', 'country', 'visitorType',
+          'preferredDates', 'travelersCount', 'budgetTier', 'tripDurationDays',
+          'accommodationType', 'travelPace', 'transportPref', 'interests',
+          'accessibilityNotes', 'language', 'onboardingCompleted', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && isValidString(data.email, 0, 200)
+        && isValidString(data.displayName, 0, 120)
+        && data.accountType in ['tourist', 'business']
+        && isValidString(data.country, 0, 80)
+        && data.visitorType in ['international', 'domestic', '']
+        && isValidString(data.preferredDates, 0, 100)
+        && data.travelersCount is int && data.travelersCount >= 1 && data.travelersCount <= 30
+        && data.budgetTier in ['budget', 'mid-range', 'luxury', '']
+        && data.tripDurationDays is int && data.tripDurationDays >= 1 && data.tripDurationDays <= 60
+        && isValidString(data.accommodationType, 0, 80)
+        && data.travelPace in ['relaxed', 'balanced', 'fast', '']
+        && isValidString(data.transportPref, 0, 80)
+        && isValidStringList(data.interests, 20)
+        && isValidString(data.accessibilityNotes, 0, 500)
+        && isValidString(data.language, 0, 20)
+        && data.onboardingCompleted is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDestination(data) {
+      return data.keys().hasAll([
+          'slug', 'name', 'region', 'category', 'climate', 'shortDescription', 'description',
+          'imageUrl', 'lat', 'lng', 'elevationM', 'budgetTier', 'minDailyNpr', 'maxDailyNpr',
+          'recommendedDays', 'visitDurationLabel', 'difficulty', 'bestMonths', 'tags',
+          'thingsToDo', 'howToReach', 'travelRequirements', 'entryFeeNote', 'nearbySlugs',
+          'rating', 'popularityScore', 'featured', 'sourceName', 'lastVerifiedAt'
+        ])
+        && data.keys().hasOnly([
+          'slug', 'name', 'region', 'category', 'climate', 'shortDescription', 'description',
+          'imageUrl', 'imagePublicId', 'lat', 'lng', 'elevationM', 'budgetTier', 'minDailyNpr',
+          'maxDailyNpr', 'recommendedDays', 'visitDurationLabel', 'difficulty', 'bestMonths',
+          'tags', 'thingsToDo', 'howToReach', 'travelRequirements', 'entryFeeNote', 'nearbySlugs',
+          'rating', 'popularityScore', 'featured', 'sourceName', 'lastVerifiedAt', 'updatedAt'
+        ])
+        && isValidSlug(data.slug)
+        && isValidString(data.name, 2, 140)
+        && isValidString(data.region, 2, 80)
+        && isValidString(data.category, 2, 60)
+        && isValidString(data.climate, 2, 60)
+        && isValidString(data.shortDescription, 2, 360)
+        && isValidString(data.description, 10, 4000)
+        && isValidString(data.imageUrl, 0, 1000)
+        && isValidOptionalString(data, 'imagePublicId', 300)
+        && isValidNepalCoord(data.lat, data.lng)
+        && data.elevationM is int && data.elevationM >= 50 && data.elevationM <= 8850
+        && data.budgetTier in ['budget', 'mid-range', 'luxury']
+        && data.minDailyNpr is int && data.minDailyNpr >= 0 && data.minDailyNpr <= 500000
+        && data.maxDailyNpr is int && data.maxDailyNpr >= data.minDailyNpr && data.maxDailyNpr <= 1000000
+        && data.recommendedDays is int && data.recommendedDays >= 1 && data.recommendedDays <= 30
+        && isValidString(data.visitDurationLabel, 1, 60)
+        && isValidString(data.difficulty, 1, 40)
+        && isValidStringList(data.bestMonths, 12)
+        && isValidStringList(data.tags, 20)
+        && isValidStringList(data.thingsToDo, 20)
+        && isValidString(data.howToReach, 0, 1000)
+        && isValidString(data.travelRequirements, 0, 1000)
+        && isValidString(data.entryFeeNote, 0, 600)
+        && isValidStringList(data.nearbySlugs, 10)
+        && data.rating is number && data.rating >= 0 && data.rating <= 5
+        && data.popularityScore is int && data.popularityScore >= 0 && data.popularityScore <= 100
+        && data.featured is bool
+        && isValidString(data.sourceName, 1, 160)
+        && isValidString(data.lastVerifiedAt, 4, 40)
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidBusiness(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'category', 'region', 'destinationSlug', 'description',
+          'priceRange', 'minPriceNpr', 'maxPriceNpr', 'contactPhone', 'whatsapp',
+          'bookingUrl', 'bookingInstructions', 'openingHours', 'facilities', 'services',
+          'lat', 'lng', 'imageUrl', 'availabilityNote', 'verificationStatus', 'isVerified',
+          'viewCount', 'enquiryCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'category', 'region', 'destinationSlug', 'description',
+          'priceRange', 'minPriceNpr', 'maxPriceNpr', 'contactPhone', 'whatsapp',
+          'bookingUrl', 'bookingInstructions', 'openingHours', 'facilities', 'services',
+          'lat', 'lng', 'imageUrl', 'imagePublicId', 'availabilityNote', 'verificationStatus',
+          'isVerified', 'rating', 'reviewCount', 'viewCount', 'enquiryCount', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isValidString(data.name, 2, 140)
+        && data.category in ['Hotel', 'Restaurant', 'Trekking Agency', 'Guide', 'Transport']
+        && isValidString(data.region, 2, 80)
+        && isValidSlug(data.destinationSlug)
+        && isValidString(data.description, 10, 2000)
+        && data.priceRange in ['budget', 'mid-range', 'premium']
+        && data.minPriceNpr is int && data.minPriceNpr >= 0 && data.minPriceNpr <= 2000000
+        && data.maxPriceNpr is int && data.maxPriceNpr >= data.minPriceNpr && data.maxPriceNpr <= 5000000
+        && isValidString(data.contactPhone, 0, 40)
+        && isValidString(data.whatsapp, 0, 40)
+        && isValidString(data.bookingUrl, 0, 500)
+        && isValidString(data.bookingInstructions, 0, 600)
+        && isValidString(data.openingHours, 0, 140)
+        && isValidStringList(data.facilities, 20)
+        && isValidStringList(data.services, 20)
+        && isValidNepalCoord(data.lat, data.lng)
+        && isValidString(data.imageUrl, 0, 1000)
+        && isValidOptionalString(data, 'imagePublicId', 300)
+        && isValidString(data.availabilityNote, 0, 400)
+        && data.verificationStatus in ['pending', 'verified', 'rejected']
+        && data.isVerified is bool
+        && (!('rating' in data) || (data.rating is number && data.rating >= 0 && data.rating <= 5))
+        && (!('reviewCount' in data) || (data.reviewCount is int && data.reviewCount >= 0))
+        && data.viewCount is int && data.viewCount >= 0
+        && data.enquiryCount is int && data.enquiryCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTrip(data) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'startLocation', 'region', 'destinationSlugs',
+          'startDate', 'endDate', 'travelers', 'budgetTier', 'currency',
+          'estimatedTotalNpr', 'interests', 'travelStyle', 'transportPref',
+          'accommodationPref', 'specialRequirements', 'days', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'startLocation', 'region', 'destinationSlugs',
+          'startDate', 'endDate', 'travelers', 'budgetTier', 'currency',
+          'estimatedTotalNpr', 'interests', 'travelStyle', 'transportPref',
+          'accommodationPref', 'specialRequirements', 'days', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isValidString(data.title, 2, 140)
+        && isValidString(data.startLocation, 0, 120)
+        && isValidString(data.region, 0, 80)
+        && isValidStringList(data.destinationSlugs, 20)
+        && isValidString(data.startDate, 0, 20)
+        && isValidString(data.endDate, 0, 20)
+        && data.travelers is int && data.travelers >= 1 && data.travelers <= 30
+        && data.budgetTier in ['budget', 'mid-range', 'luxury']
+        && data.currency in ['NPR', 'USD', 'EUR', 'GBP', 'INR', 'AUD']
+        && data.estimatedTotalNpr is int && data.estimatedTotalNpr >= 0 && data.estimatedTotalNpr <= 100000000
+        && isValidStringList(data.interests, 20)
+        && isValidString(data.travelStyle, 0, 60)
+        && isValidString(data.transportPref, 0, 60)
+        && isValidString(data.accommodationPref, 0, 60)
+        && isValidString(data.specialRequirements, 0, 600)
+        && data.days is list && data.days.size() <= 30
+        && (data.days.size() == 0 || data.days[0] is map)
+        && data.status in ['draft', 'planned', 'completed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedDestination(data) {
+      return data.keys().hasAll(['userId', 'destinationSlug', 'destinationName', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'destinationSlug', 'destinationName', 'createdAt'])
+        && isValidId(data.userId)
+        && isValidSlug(data.destinationSlug)
+        && isValidString(data.destinationName, 2, 140)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll([
+          'authorId', 'authorName', 'targetType', 'targetId', 'rating', 'title',
+          'body', 'moderationStatus', 'businessResponse', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId', 'authorName', 'targetType', 'targetId', 'businessOwnerId',
+          'rating', 'title', 'body', 'visitMonth', 'moderationStatus',
+          'businessResponse', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.authorId)
+        && isValidString(data.authorName, 1, 120)
+        && data.targetType in ['destination', 'business']
+        && isValidId(data.targetId)
+        && isValidOptionalString(data, 'businessOwnerId', 128)
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && isValidString(data.title, 2, 120)
+        && isValidString(data.body, 5, 1500)
+        && isValidOptionalString(data, 'visitMonth', 40)
+        && data.moderationStatus in ['approved', 'flagged', 'removed']
+        && isValidString(data.businessResponse, 0, 800)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll([
+          'reporterId', 'reporterType', 'category', 'targetSlug', 'locationName',
+          'description', 'status', 'confidence', 'adminNotes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'reporterId', 'reporterType', 'category', 'targetSlug', 'locationName',
+          'description', 'status', 'confidence', 'adminNotes', 'expiresAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.reporterId)
+        && data.reporterType in ['tourist', 'business', 'admin']
+        && data.category in [
+          'closed_destination', 'incorrect_price', 'road_blockage', 'unsafe_conditions',
+          'wrong_location', 'incorrect_business', 'outdated_info', 'other'
+        ]
+        && isValidId(data.targetSlug)
+        && isValidString(data.locationName, 2, 140)
+        && isValidString(data.description, 10, 1500)
+        && data.status in ['open', 'verified', 'resolved', 'dismissed']
+        && data.confidence in ['unverified', 'community', 'verified_official']
+        && isValidString(data.adminNotes, 0, 800)
+        && isValidOptionalString(data, 'expiresAt', 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorId', 'action', 'targetCollection', 'targetId', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['actorId', 'action', 'targetCollection', 'targetId', 'summary', 'createdAt'])
+        && isValidId(data.actorId)
+        && isValidString(data.action, 2, 80)
+        && isValidString(data.targetCollection, 2, 80)
+        && isValidString(data.targetId, 1, 128)
+        && isValidString(data.summary, 2, 500)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidWallet(data) {
+      return data.keys().hasAll([
+          'user_id', 'plan_tier', 'region_currency', 'free_credits_balance',
+          'paid_credits_balance', 'credits_balance', 'last_daily_claim',
+          'subscription_expires_at', 'payment_provider', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'user_id', 'plan_tier', 'region_currency', 'free_credits_balance',
+          'paid_credits_balance', 'credits_balance', 'last_daily_claim',
+          'subscription_expires_at', 'payment_provider', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.user_id)
+        && data.plan_tier in ['free', 'pro']
+        && data.region_currency in ['NPR', 'USD']
+        && data.free_credits_balance is int
+        && data.free_credits_balance >= 0
+        && data.free_credits_balance <= 100
+        && data.paid_credits_balance is int
+        && data.paid_credits_balance >= 0
+        && data.paid_credits_balance <= 1000000
+        && data.credits_balance is int
+        && data.credits_balance == data.free_credits_balance + data.paid_credits_balance
+        && data.last_daily_claim is timestamp
+        && (data.subscription_expires_at == null || data.subscription_expires_at is timestamp)
+        && data.payment_provider in ['none', 'qr_manual']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProUpgradeRequest(data) {
+      return data.keys().hasAll([
+          'user_id', 'user_email', 'display_name', 'region_currency', 'amount_minor',
+          'payment_method', 'reference_code', 'status', 'admin_note', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'user_id', 'user_email', 'display_name', 'region_currency', 'amount_minor',
+          'payment_method', 'reference_code', 'status', 'admin_note', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.user_id)
+        && isValidString(data.user_email, 3, 200)
+        && isValidString(data.display_name, 1, 120)
+        && data.region_currency in ['NPR', 'USD']
+        && ((data.region_currency == 'NPR' && data.amount_minor == 449)
+          || (data.region_currency == 'USD' && data.amount_minor == 1999))
+        && data.payment_method == 'qr_manual'
+        && isValidString(data.reference_code, 3, 120)
+        && data.status in ['pending', 'approved', 'rejected']
+        && isValidString(data.admin_note, 0, 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomPrompt(data) {
+      return data.keys().hasAll(['owner_id', 'title', 'system_note', 'starter_text', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['owner_id', 'title', 'system_note', 'starter_text', 'createdAt', 'updatedAt'])
+        && isValidId(data.owner_id)
+        && isValidString(data.title, 2, 80)
+        && isValidString(data.system_note, 5, 600)
+        && isValidString(data.starter_text, 0, 400)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // 1. /admins/{adminId}
+    // ------------------------------------------------------------------
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminId)
+        && isAdmin()
+        && isValidAdmin(incoming())
+        && incoming().uid == adminId
+        && incoming().grantedAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(adminId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // 2. /users/{userId} (PII Isolated)
+    // ------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'accountType', 'country', 'visitorType',
+              'preferredDates', 'travelersCount', 'budgetTier', 'tripDurationDays',
+              'accommodationType', 'travelPace', 'transportPref', 'interests',
+              'accessibilityNotes', 'language', 'onboardingCompleted', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // ------------------------------------------------------------------
+    // 3. /destinations/{destinationId}
+    // ------------------------------------------------------------------
+    match /destinations/{destinationId} {
+      allow get: if isValidId(destinationId);
+      allow list: if resource.data.slug is string;
+      allow create: if isValidId(destinationId)
+        && isAdmin()
+        && isValidDestination(incoming())
+        && incoming().slug == destinationId;
+      allow update: if isValidId(destinationId)
+        && isValidDestination(incoming())
+        && isAdmin()
+        && incoming().slug == existing().slug;
+      allow delete: if isValidId(destinationId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // 4. /businesses/{businessId}
+    // ------------------------------------------------------------------
+    match /businesses/{businessId} {
+      allow get: if isValidId(businessId) && (
+        (existing().isVerified == true && existing().verificationStatus == 'verified')
+        || (isVerifiedUser() && existing().ownerId == request.auth.uid)
+        || isAdmin()
+      );
+      allow list: if (resource.data.isVerified == true && resource.data.verificationStatus == 'verified')
+        || (isVerifiedUser() && resource.data.ownerId == request.auth.uid)
+        || isAdmin();
+      allow create: if isValidId(businessId)
+        && isVerifiedUser()
+        && isValidBusiness(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().verificationStatus == 'pending'
+        && incoming().isVerified == false
+        && incoming().viewCount == 0
+        && incoming().enquiryCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(businessId)
+        && isValidBusiness(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(existing().ownerId)
+            && incoming().isVerified == false
+            && incoming().verificationStatus == 'pending'
+            && incoming().viewCount == existing().viewCount
+            && incoming().enquiryCount == existing().enquiryCount
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'category', 'region', 'destinationSlug', 'description',
+              'priceRange', 'minPriceNpr', 'maxPriceNpr', 'contactPhone', 'whatsapp',
+              'bookingUrl', 'bookingInstructions', 'openingHours', 'facilities', 'services',
+              'lat', 'lng', 'imageUrl', 'imagePublicId', 'availabilityNote',
+              'verificationStatus', 'isVerified', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(businessId) && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    // ------------------------------------------------------------------
+    // 5. /trips/{tripId} (Owner-private)
+    // ------------------------------------------------------------------
+    match /trips/{tripId} {
+      allow get: if isValidId(tripId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if (isVerifiedUser() && resource.data.ownerId == request.auth.uid) || isAdmin();
+      allow create: if isValidId(tripId)
+        && isVerifiedUser()
+        && isValidTrip(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(tripId)
+        && isValidTrip(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(existing().ownerId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'startLocation', 'region', 'destinationSlugs',
+              'startDate', 'endDate', 'travelers', 'budgetTier', 'currency',
+              'estimatedTotalNpr', 'interests', 'travelStyle', 'transportPref',
+              'accommodationPref', 'specialRequirements', 'days', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(tripId) && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    // ------------------------------------------------------------------
+    // 6. /savedDestinations/{savedId} (Owner-private)
+    // ------------------------------------------------------------------
+    match /savedDestinations/{savedId} {
+      allow get: if isValidId(savedId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if (isVerifiedUser() && resource.data.userId == request.auth.uid) || isAdmin();
+      allow create: if isValidId(savedId)
+        && isVerifiedUser()
+        && isValidSavedDestination(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(savedId) && (isOwner(existing().userId) || isAdmin());
+    }
+
+    // ------------------------------------------------------------------
+    // 7. /reviews/{reviewId}
+    // ------------------------------------------------------------------
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId) && (
+        existing().moderationStatus == 'approved'
+        || (isVerifiedUser() && existing().authorId == request.auth.uid)
+        || (isVerifiedUser() && ('businessOwnerId' in existing()) && existing().businessOwnerId == request.auth.uid)
+        || isAdmin()
+      );
+      allow list: if resource.data.moderationStatus == 'approved'
+        || (isVerifiedUser() && resource.data.authorId == request.auth.uid)
+        || (isVerifiedUser() && ('businessOwnerId' in resource.data) && resource.data.businessOwnerId == request.auth.uid)
+        || isAdmin();
+      allow create: if isValidId(reviewId)
+        && isVerifiedUser()
+        && isValidReview(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().moderationStatus == 'approved'
+        && incoming().businessResponse == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(reviewId)
+        && isValidReview(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().targetType == existing().targetType
+        && incoming().targetId == existing().targetId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(existing().authorId)
+            && incoming().moderationStatus == existing().moderationStatus
+            && incoming().businessResponse == existing().businessResponse
+            && incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'title', 'body', 'visitMonth', 'updatedAt'])
+          )
+          || (
+            isVerifiedUser()
+            && existing().targetType == 'business'
+            && ('businessOwnerId' in existing())
+            && existing().businessOwnerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['businessResponse', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(reviewId) && (isOwner(existing().authorId) || isAdmin());
+    }
+
+    // ------------------------------------------------------------------
+    // 8. /reports/{reportId}
+    // ------------------------------------------------------------------
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && (
+        existing().status in ['open', 'verified']
+        || (isVerifiedUser() && existing().reporterId == request.auth.uid)
+        || isAdmin()
+      );
+      allow list: if resource.data.status in ['open', 'verified']
+        || (isVerifiedUser() && resource.data.reporterId == request.auth.uid)
+        || isAdmin();
+      allow create: if isValidId(reportId)
+        && isVerifiedUser()
+        && isValidReport(incoming())
+        && incoming().reporterId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            incoming().confidence == 'unverified'
+            && incoming().adminNotes == ''
+            && incoming().reporterType in ['tourist', 'business']
+          )
+        );
+      allow update: if isValidId(reportId)
+        && isValidReport(incoming())
+        && isAdmin()
+        && incoming().reporterId == existing().reporterId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(reportId) && (isOwner(existing().reporterId) || isAdmin());
+    }
+
+    // ------------------------------------------------------------------
+    // 9. /auditLogs/{logId} (Immutable admin audit trail)
+    // ------------------------------------------------------------------
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId)
+        && isAdmin()
+        && isValidAuditLog(incoming())
+        && incoming().actorId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // 10. /user_wallets/{userId} (Strict AI Credit Wallet & Pro Plan)
+    // ------------------------------------------------------------------
+    match /user_wallets/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidWallet(incoming())
+        && incoming().user_id == request.auth.uid
+        && incoming().plan_tier == 'free'
+        && incoming().free_credits_balance == 50
+        && incoming().paid_credits_balance == 0
+        && incoming().credits_balance == 50
+        && incoming().last_daily_claim == request.time
+        && incoming().subscription_expires_at == null
+        && incoming().payment_provider == 'none'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidWallet(incoming())
+        && incoming().user_id == existing().user_id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Admin approves Pro / adjusts credits
+          isAdmin()
+          || (
+            // Action A: Owner switches preferred billing region currency
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['region_currency', 'updatedAt'])
+          )
+          || (
+            // Action B: Owner claims +10 daily login bonus after 24h (capped at 100 free credits)
+            isOwner(userId)
+            && request.time >= existing().last_daily_claim + duration.value(24, 'h')
+            && incoming().last_daily_claim == request.time
+            && incoming().free_credits_balance > existing().free_credits_balance
+            && incoming().free_credits_balance <= existing().free_credits_balance + 10
+            && incoming().free_credits_balance <= 100
+            && incoming().paid_credits_balance == existing().paid_credits_balance
+            && incoming().plan_tier == existing().plan_tier
+            && incoming().subscription_expires_at == existing().subscription_expires_at
+            && incoming().payment_provider == existing().payment_provider
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'free_credits_balance', 'credits_balance', 'last_daily_claim', 'updatedAt'
+            ])
+          )
+          || (
+            // Action C: Deduct AI credits (1, 3, or 5) — neither bucket may increase
+            isOwner(userId)
+            && (existing().credits_balance - incoming().credits_balance) in [1, 3, 5]
+            && incoming().free_credits_balance <= existing().free_credits_balance
+            && incoming().paid_credits_balance <= existing().paid_credits_balance
+            && incoming().plan_tier == existing().plan_tier
+            && incoming().last_daily_claim == existing().last_daily_claim
+            && incoming().subscription_expires_at == existing().subscription_expires_at
+            && incoming().payment_provider == existing().payment_provider
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'free_credits_balance', 'paid_credits_balance', 'credits_balance', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // 11. /pro_upgrade_requests/{requestId} (Manual QR Payment Refs)
+    // ------------------------------------------------------------------
+    match /pro_upgrade_requests/{requestId} {
+      allow get: if isValidId(requestId) && (isOwner(existing().user_id) || isAdmin());
+      allow list: if (isVerifiedUser() && resource.data.user_id == request.auth.uid) || isAdmin();
+      allow create: if isValidId(requestId)
+        && isVerifiedUser()
+        && isValidProUpgradeRequest(incoming())
+        && incoming().user_id == request.auth.uid
+        && incoming().user_email == request.auth.token.email
+        && incoming().status == 'pending'
+        && incoming().admin_note == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(requestId)
+        && isValidProUpgradeRequest(incoming())
+        && isAdmin()
+        && incoming().user_id == existing().user_id
+        && incoming().user_email == existing().user_email
+        && incoming().region_currency == existing().region_currency
+        && incoming().amount_minor == existing().amount_minor
+        && incoming().reference_code == existing().reference_code
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'admin_note', 'updatedAt']);
+      allow delete: if isValidId(requestId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // 12. /custom_prompts/{promptId} (Pro-only Personas)
+    // ------------------------------------------------------------------
+    match /custom_prompts/{promptId} {
+      allow get: if isValidId(promptId) && (isOwner(existing().owner_id) || isAdmin());
+      allow list: if (isVerifiedUser() && resource.data.owner_id == request.auth.uid) || isAdmin();
+      allow create: if isValidId(promptId)
+        && isVerifiedUser()
+        && isValidCustomPrompt(incoming())
+        && incoming().owner_id == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isProUser() || isAdmin());
+      allow update: if isValidId(promptId)
+        && isValidCustomPrompt(incoming())
+        && incoming().owner_id == existing().owner_id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(existing().owner_id)
+            && isProUser()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'system_note', 'starter_text', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(promptId) && (isOwner(existing().owner_id) || isAdmin());
+    }
+  }
+}

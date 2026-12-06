@@ -1,0 +1,6 @@
+{
+  "name": "Nepal Companion",
+  "description": "Nepal AI Travel Companion — curated Himalayan destinations, live weather, transparent budgets, AI trip planner, verified local business directory, and offline vault.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
