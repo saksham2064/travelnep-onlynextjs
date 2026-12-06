@@ -253,7 +253,7 @@ export const UpgradeModal: React.FC = () => {
                   />
                 </div>
                 <p className="text-[11px] text-slate-500 leading-snug">
-                  Sample placeholder QR image — replace via <code className="font-mono">VITE_SAMPLE_QR_IMAGE_URL</code> or Cloudinary when launching live billing.
+                  Sample placeholder QR image — replace via <code className="font-mono">NEXT_PUBLIC_SAMPLE_QR_IMAGE_URL</code> or Cloudinary when launching live billing.
                 </p>
               </div>
 
