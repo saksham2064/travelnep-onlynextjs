@@ -13,6 +13,13 @@
     scroll-behavior: smooth;
     background-color: #f8fafc;
     color: #0f172a;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  ::selection {
+    background-color: #fee2e2;
+    color: #7f1d1d;
   }
 
   h1, h2, h3, h4, .font-display {

@@ -2,7 +2,6 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Bookmark,
   ChevronLeft,
   ChevronRight,
   List,
@@ -21,8 +20,8 @@ import {
 } from '../data/nepalData.ts';
 import { useApp } from '../context/AppContext.tsx';
 import { useWallet } from '../context/WalletContext.tsx';
+import { DestinationCard } from '../components/DestinationCard.tsx';
 import { NepalMap } from '../components/NepalMap.tsx';
-import { pickToneForClimate, SafeImage } from '../components/SafeImage.tsx';
 import type { BudgetTier } from '../types/index.ts';
 
 interface AiExplanation {
@@ -32,24 +31,48 @@ interface AiExplanation {
   uncertaintyNote: string;
 }
 
+export interface ExploreViewProps {
+  initialQuery?: string;
+  initialRegion?: string;
+  initialBudget?: BudgetTier;
+  initialCategory?: string;
+  initialMonth?: string;
+  initialMaxDays?: number;
+}
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const PAGE_SIZE = 6;
 
-export const ExploreView: React.FC<{ initialQuery?: string }> = ({ initialQuery = '' }) => {
+export const ExploreView: React.FC<ExploreViewProps> = ({
+  initialQuery = '',
+  initialRegion = 'all',
+  initialBudget,
+  initialCategory = 'all',
+  initialMonth = 'all',
+  initialMaxDays = 0,
+}) => {
   const { destinations, profile, savedSlugs, toggleSaveDestination, navigate } = useApp();
   const { getAuthHeaders, handleAiBillingError, syncBillingMeta, isPro } = useWallet();
 
+  const hasInitialFacet = Boolean(
+    (initialRegion && initialRegion !== 'all') ||
+      initialBudget ||
+      (initialCategory && initialCategory !== 'all') ||
+      (initialMonth && initialMonth !== 'all') ||
+      (initialMaxDays && initialMaxDays > 0)
+  );
+
   const [query, setQuery] = useState(initialQuery);
-  const [region, setRegion] = useState('all');
-  const [category, setCategory] = useState('all');
-  const [budgetTier, setBudgetTier] = useState<BudgetTier | ''>('');
+  const [region, setRegion] = useState(initialRegion || 'all');
+  const [category, setCategory] = useState(initialCategory || 'all');
+  const [budgetTier, setBudgetTier] = useState<BudgetTier | ''>(initialBudget ?? '');
   const [climate, setClimate] = useState('all');
-  const [seasonMonth, setSeasonMonth] = useState('all');
-  const [maxDays, setMaxDays] = useState<number>(0);
+  const [seasonMonth, setSeasonMonth] = useState(initialMonth || 'all');
+  const [maxDays, setMaxDays] = useState<number>(initialMaxDays || 0);
   const [selectedInterests, setSelectedInterests] = useState<string[]>([]);
   const [sortBy, setSortBy] = useState<'relevance' | 'rating' | 'popularity' | 'cost_asc' | 'cost_desc'>('relevance');
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(hasInitialFacet);
   const [page, setPage] = useState(1);
 
   // Grounded AI Recommendation Engine state
@@ -60,8 +83,22 @@ export const ExploreView: React.FC<{ initialQuery?: string }> = ({ initialQuery 
 
   useEffect(() => {
     setQuery(initialQuery);
+    setRegion(initialRegion || 'all');
+    setBudgetTier(initialBudget ?? '');
+    setCategory(initialCategory || 'all');
+    setSeasonMonth(initialMonth || 'all');
+    setMaxDays(initialMaxDays || 0);
+    if (
+      (initialRegion && initialRegion !== 'all') ||
+      initialBudget ||
+      (initialCategory && initialCategory !== 'all') ||
+      (initialMonth && initialMonth !== 'all') ||
+      (initialMaxDays && initialMaxDays > 0)
+    ) {
+      setFiltersOpen(true);
+    }
     setPage(1);
-  }, [initialQuery]);
+  }, [initialQuery, initialRegion, initialBudget, initialCategory, initialMonth, initialMaxDays]);
 
   const regions = useMemo(
     () => Array.from(new Set(destinations.map((d) => d.region))).sort(),
@@ -176,24 +213,44 @@ export const ExploreView: React.FC<{ initialQuery?: string }> = ({ initialQuery 
     [ranked, navigate]
   );
 
+  const activeFacetButtons: Array<{ key: string; label: string; onClear: () => void }> = [];
+  if (region !== 'all') {
+    activeFacetButtons.push({ key: 'region', label: `Region: ${region}`, onClear: () => { setRegion('all'); setPage(1); } });
+  }
+  if (category !== 'all') {
+    activeFacetButtons.push({ key: 'category', label: category, onClear: () => { setCategory('all'); setPage(1); } });
+  }
+  if (budgetTier) {
+    activeFacetButtons.push({ key: 'budget', label: `Budget: ${budgetTier}`, onClear: () => { setBudgetTier(''); setPage(1); } });
+  }
+  if (climate !== 'all') {
+    activeFacetButtons.push({ key: 'climate', label: climate, onClear: () => { setClimate('all'); setPage(1); } });
+  }
+  if (seasonMonth !== 'all') {
+    activeFacetButtons.push({ key: 'month', label: `Best in ${seasonMonth}`, onClear: () => { setSeasonMonth('all'); setPage(1); } });
+  }
+  if (maxDays > 0) {
+    activeFacetButtons.push({ key: 'days', label: `Up to ${maxDays} days`, onClear: () => { setMaxDays(0); setPage(1); } });
+  }
+
   return (
     <div className="max-w-[1240px] mx-auto px-4 sm:px-6 py-10 space-y-8">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-slate-200">
         <div>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold text-slate-900">
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-slate-900">
             Explore Nepal
           </h1>
           <p className="text-sm text-slate-600 mt-1">
-            Instant synonym search across {destinations.length} curated regions ·{' '}
-            <span className="font-mono-num">{ranked.length}</span> shown
+            Synonym search across <span className="font-mono-num">{destinations.length}</span> curated regions ·{' '}
+            <span className="font-mono-num font-medium text-slate-900">{ranked.length}</span> shown
           </p>
         </div>
 
-        <div className="inline-flex p-1 bg-slate-200/70 rounded-lg self-start md:self-auto">
+        <div className="inline-flex p-1 bg-slate-200/75 rounded-lg self-start md:self-auto">
           <button
             type="button"
             onClick={() => setViewMode('list')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
               viewMode === 'list' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -202,7 +259,7 @@ export const ExploreView: React.FC<{ initialQuery?: string }> = ({ initialQuery 
           <button
             type="button"
             onClick={() => setViewMode('map')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
               viewMode === 'map' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -225,7 +282,7 @@ export const ExploreView: React.FC<{ initialQuery?: string }> = ({ initialQuery 
               }}
               placeholder="Search mood or place: Mountain, Cold, Snow, Lake, Waterfall, Peaceful, Cheap…"
               aria-label="Search destinations"
-              className="w-full pl-10 pr-9 py-2.5 text-sm bg-white border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400"
+              className="w-full pl-10 pr-9 py-2.5 text-sm bg-white border border-slate-200 hover:border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 transition-colors min-h-[42px]"
             />
             {query && (
               <button
@@ -235,7 +292,7 @@ export const ExploreView: React.FC<{ initialQuery?: string }> = ({ initialQuery 
                   setPage(1);
                 }}
                 aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -245,7 +302,12 @@ export const ExploreView: React.FC<{ initialQuery?: string }> = ({ initialQuery 
           <button
             type="button"
             onClick={() => setFiltersOpen((o) => !o)}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium bg-white border border-slate-200 hover:bg-slate-50 rounded-lg text-slate-800 whitespace-nowrap shrink-0"
+            aria-expanded={filtersOpen}
+            className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium border rounded-lg transition-colors whitespace-nowrap shrink-0 min-h-[42px] ${
+              filtersOpen || activeFilterCount > 0
+                ? 'bg-slate-900 text-white border-slate-900'
+                : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-800'
+            }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
             Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
@@ -258,7 +320,7 @@ export const ExploreView: React.FC<{ initialQuery?: string }> = ({ initialQuery 
               setSortBy(e.target.value as typeof sortBy);
               setPage(1);
             }}
-            className="px-3.5 py-2.5 text-xs font-medium bg-white border border-slate-200 rounded-lg text-slate-800"
+            className="px-3.5 py-2.5 text-xs font-medium bg-white border border-slate-200 hover:border-slate-300 rounded-lg text-slate-800 min-h-[42px]"
           >
             <option value="relevance">Sort: Relevance</option>
             <option value="popularity">Sort: Popularity</option>
@@ -269,7 +331,7 @@ export const ExploreView: React.FC<{ initialQuery?: string }> = ({ initialQuery 
         </div>
 
         {/* Synonym keyword shortcuts */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-600">
           <span className="text-slate-400">Mood synonyms:</span>
           {[...QUICK_SEARCH_KEYWORDS, 'Cold', 'Waterfall', 'Peaceful', 'Adventure'].map((kw) => (
             <button
@@ -292,12 +354,29 @@ export const ExploreView: React.FC<{ initialQuery?: string }> = ({ initialQuery 
             <button
               type="button"
               onClick={resetFilters}
-              className="ml-auto text-slate-500 hover:text-slate-900 underline underline-offset-2"
+              className="ml-auto text-slate-500 hover:text-slate-900 underline underline-offset-2 whitespace-nowrap"
             >
               Reset all
             </button>
           )}
         </div>
+
+        {/* Interactive clear buttons for active facets */}
+        {activeFacetButtons.length > 0 && !filtersOpen && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {activeFacetButtons.map((f) => (
+              <button
+                key={f.key}
+                type="button"
+                onClick={f.onClear}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium bg-white border border-slate-300 text-slate-800 hover:bg-slate-50 rounded-md transition-colors"
+              >
+                <span>{f.label}</span>
+                <X className="w-3 h-3 text-slate-400" />
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Collapsible multi-facet filters */}
         {filtersOpen && (
@@ -425,7 +504,7 @@ export const ExploreView: React.FC<{ initialQuery?: string }> = ({ initialQuery 
                       key={item}
                       type="button"
                       onClick={() => toggleInterest(item)}
-                      className={`px-2.5 py-1 text-xs rounded-md border transition-colors whitespace-nowrap ${
+                      className={`px-2.5 py-1.5 text-xs rounded-md border transition-colors whitespace-nowrap ${
                         active
                           ? 'bg-slate-900 text-white border-slate-900'
                           : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-400'
@@ -457,7 +536,7 @@ export const ExploreView: React.FC<{ initialQuery?: string }> = ({ initialQuery 
             type="button"
             disabled={aiLoading || ranked.length === 0}
             onClick={() => void handleExplainAi()}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium bg-white text-slate-900 hover:bg-slate-100 rounded-lg transition-colors disabled:opacity-55 whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium bg-white text-slate-900 hover:bg-slate-100 rounded-lg transition-colors disabled:opacity-55 whitespace-nowrap shrink-0 min-h-[40px]"
           >
             {aiLoading ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -521,7 +600,7 @@ export const ExploreView: React.FC<{ initialQuery?: string }> = ({ initialQuery 
           <button
             type="button"
             onClick={resetFilters}
-            className="mt-4 px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800"
+            className="mt-4 px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors"
           >
             Reset filters
           </button>
@@ -531,76 +610,18 @@ export const ExploreView: React.FC<{ initialQuery?: string }> = ({ initialQuery 
       ) : (
         <>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {pageItems.map(({ destination: d, matchReasons }) => {
-              const saved = savedSlugs.includes(d.slug);
-              return (
-                <article
-                  key={d.slug}
-                  className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col hover:border-slate-300 transition-colors"
-                >
-                  <button
-                    type="button"
-                    onClick={() => navigate({ page: 'destination', slug: d.slug })}
-                    className="aspect-[4/3] w-full overflow-hidden bg-slate-100 block text-left"
-                  >
-                    <SafeImage
-                      src={d.imageUrl}
-                      alt={d.name}
-                      label={d.name}
-                      sublabel={`${d.region} · ${d.elevationM.toLocaleString()}m`}
-                      tone={pickToneForClimate(d.climate, d.category)}
-                      className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-300"
-                    />
-                  </button>
-                  <div className="p-5 flex-1 flex flex-col justify-between">
-                    <div>
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="text-xs text-slate-500">
-                            {d.region} · {d.difficulty} ·{' '}
-                            <span className="font-mono-num">{d.rating.toFixed(1)}/5</span>
-                          </p>
-                          <h3 className="font-display text-lg font-semibold text-slate-900 mt-1">
-                            <button
-                              type="button"
-                              onClick={() => navigate({ page: 'destination', slug: d.slug })}
-                              className="text-left hover:text-red-700 transition-colors"
-                            >
-                              {d.name}
-                            </button>
-                          </h3>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => void toggleSaveDestination(d.slug, d.name)}
-                          aria-label={saved ? 'Remove bookmark' : 'Bookmark destination'}
-                          className={`p-1.5 rounded-md border shrink-0 transition-colors ${
-                            saved
-                              ? 'border-red-200 bg-red-50 text-red-700'
-                              : 'border-slate-200 text-slate-500 hover:text-slate-900'
-                          }`}
-                        >
-                          <Bookmark className={`w-4 h-4 ${saved ? 'fill-current' : ''}`} />
-                        </button>
-                      </div>
-                      <p className="text-sm text-slate-600 mt-2 leading-relaxed line-clamp-3">
-                        {d.shortDescription}
-                      </p>
-                      <p className="text-xs text-teal-700 mt-2.5">
-                        {matchReasons.join(' · ')}
-                      </p>
-                    </div>
-
-                    <div className="mt-4 pt-3.5 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
-                      <span className="font-mono-num text-slate-800">
-                        {formatCurrency(d.minDailyNpr, 'NPR')}–{formatCurrency(d.maxDailyNpr, 'NPR')}/day
-                      </span>
-                      <span className="text-slate-500">{d.visitDurationLabel}</span>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
+            {pageItems.map(({ destination: d, matchReasons }, idx) => (
+              <DestinationCard
+                key={d.slug}
+                destination={d}
+                saved={savedSlugs.includes(d.slug)}
+                matchReasons={matchReasons}
+                showMatchReasons
+                imagePriority={safePage === 1 && idx < 3}
+                onSelect={(slug) => navigate({ page: 'destination', slug })}
+                onToggleSave={(slug, name) => void toggleSaveDestination(slug, name)}
+              />
+            ))}
           </div>
 
           {totalPages > 1 && (
@@ -613,7 +634,7 @@ export const ExploreView: React.FC<{ initialQuery?: string }> = ({ initialQuery 
                   type="button"
                   disabled={safePage <= 1}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 disabled:opacity-45"
+                  className="inline-flex items-center gap-1 px-3.5 py-2 bg-white border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 disabled:opacity-45 transition-colors"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" /> Previous
                 </button>
@@ -621,7 +642,7 @@ export const ExploreView: React.FC<{ initialQuery?: string }> = ({ initialQuery 
                   type="button"
                   disabled={safePage >= totalPages}
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 disabled:opacity-45"
+                  className="inline-flex items-center gap-1 px-3.5 py-2 bg-white border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 disabled:opacity-45 transition-colors"
                 >
                   Next <ChevronRight className="w-3.5 h-3.5" />
                 </button>

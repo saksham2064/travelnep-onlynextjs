@@ -85,7 +85,9 @@ export const OnboardingPanel: React.FC<OnboardingPanelProps> = ({
   return (
     <form
       onSubmit={(e) => void handleSave(e)}
-      className="bg-white border border-slate-200 rounded-xl p-6"
+      className={`bg-white border border-slate-200 p-6 ${
+        mode === 'banner' ? 'rounded-2xl shadow-[0_8px_24px_-16px_rgba(15,23,42,0.12)]' : 'rounded-xl'
+      }`}
     >
       <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-100">
         <div>

@@ -289,7 +289,7 @@ export const SEED_DESTINATIONS: Destination[] = [
       'Classic 3–4 day rhododendron-forest ridge walk culminating in golden sunrise over Dhaulagiri and Annapurna I.',
     description:
       'Ideal for first-time Himalayan trekkers and families with sturdy legs, the Ghorepani–Poon Hill circuit winds through stone-paved Magar and Gurung villages (Ulleri, Ghorepani, Tadapani, Ghandruk). In spring the hillsides ignite with scarlet and pink rhododendrons; in autumn the razor-sharp 3,210m summit ridge overlooks two 8,000-meter giants.',
-    imageUrl: '/images/hero_himalayas_1796488628529.jpg',
+    imageUrl: '/images/dest_poon_hill_1796737813909.jpg',
     lat: 28.4017,
     lng: 83.6928,
     elevationM: 3210,
@@ -328,7 +328,7 @@ export const SEED_DESTINATIONS: Destination[] = [
       'Nepal’s largest alpine lake at 2,990m—mirror-still cobalt water rimmed by spruce, pine, and snow ridges far from crowds.',
     description:
       'Tucked deep inside remote Karnali province, Rara Lake shifts between deep indigo, emerald, and silver across a single afternoon. Quiet pine trails circle the 10.8 km shoreline, and the climb to Murma Top (3,726m) frames the entire basin against far-western Himalayan peaks. Facilities are modest—pack layers, cash, and patience for weather.',
-    imageUrl: '',
+    imageUrl: '/images/dest_rara_lake_1796737815073.jpg',
     lat: 29.5289,
     lng: 82.0886,
     elevationM: 2990,
@@ -367,7 +367,7 @@ export const SEED_DESTINATIONS: Destination[] = [
       'Closest high-glacial valley trek to Kathmandu with Tamang hospitality, yak cheese dairies, and towering Langtang Lirung.',
     description:
       'Accessible directly by overland road north of Kathmandu—skipping domestic mountain flights—Langtang climbs through bamboo forest and waterfalls to wide U-shaped glacial pastures at Kyanjin Gompa (3,870m). Resilient Tamang villages welcome trekkers along trails beneath Langtang Lirung (7,227m), with rewarding day climbs up Kyanjin Ri or Tserko Ri.',
-    imageUrl: '',
+    imageUrl: '/images/dest_langtang_valley_1796737816544.jpg',
     lat: 28.2139,
     lng: 85.5665,
     elevationM: 3870,
@@ -406,7 +406,7 @@ export const SEED_DESTINATIONS: Destination[] = [
       'UNESCO-listed birthplace of Siddhartha Gautama with Maya Devi Temple, Ashoka Pillar, tranquil ponds, and international monasteries.',
     description:
       'Designed around a peaceful master plan by architect Kenzo Tange, Lumbini invites slow contemplation across leafy canals and wetlands. Visit the Maya Devi Temple and 3rd-century BCE Ashoka Pillar, cycle past distinct monastic complexes built by Buddhist communities from over 25 countries, and watch Sarus cranes in surrounding fields.',
-    imageUrl: '',
+    imageUrl: '/images/dest_lumbini_garden_1796737817222.jpg',
     lat: 27.4698,
     lng: 83.2757,
     elevationM: 150,
@@ -483,7 +483,7 @@ export const SEED_DESTINATIONS: Destination[] = [
       'Car-free preserved Newari bazaar ridge halfway between Kathmandu and Pokhara with terracotta balconies and Marsyangdi views.',
     description:
       'Breaking the highway journey between Kathmandu and Pokhara, Bandipur rises 400m above the Marsyangdi valley to a flagstone promenade lined with 18th-century Newari townhouses, bougainvillea courtyards, and boutique guesthouses. Mornings reveal Dhaulagiri, Annapurna, Manaslu, and Ganesh Himal floating above valley fog.',
-    imageUrl: '',
+    imageUrl: '/images/dest_bandipur_town_1796737818605.jpg',
     lat: 27.9375,
     lng: 84.4061,
     elevationM: 1030,
@@ -521,7 +521,7 @@ export const SEED_DESTINATIONS: Destination[] = [
       'Rolling emerald orthodox-tea hills of far-eastern Nepal with misty Antu Danda sunrises overlooking Kanchenjunga.',
     description:
       'Far from the standard Kathmandu–Pokhara loop, Ilam drapes steep Mahabharat ridges in terraced green tea estates dating to the 19th century. Sip first-flush Himalayan orthodox tea beside Kanyam slopes, rise early at Shree Antu for blazing sunrises over Kanchenjunga, and stroll quiet Mai Pokhari wetland shrines.',
-    imageUrl: '',
+    imageUrl: '/images/dest_ilam_tea_1796737819051.jpg',
     lat: 26.9094,
     lng: 87.9282,
     elevationM: 1600,
@@ -729,7 +729,7 @@ export const SEED_BUSINESSES: Business[] = [
     services: ['Breakfast included', 'Siddha Gufa local guide referral'],
     lat: 27.9378,
     lng: 84.4067,
-    imageUrl: '',
+    imageUrl: '/images/dest_bandipur_town_1796737818605.jpg',
     availabilityNote: 'Weekends busy with domestic travelers; midweek quiet.',
     verificationStatus: 'verified',
     isVerified: true,

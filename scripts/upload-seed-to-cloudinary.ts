@@ -27,12 +27,18 @@ cloudinary.config({
 });
 
 const ASSET_MAP: Array<{ localPath: string; publicId: string; folder: string }> = [
-  { localPath: 'src/assets/images/hero_himalayas_1796488628529.jpg', publicId: 'hero_himalayas', folder: 'nepal-companion/hero' },
-  { localPath: 'src/assets/images/dest_pokhara_1796488629586.jpg', publicId: 'pokhara-phewa-lake', folder: 'nepal-companion/destinations' },
-  { localPath: 'src/assets/images/dest_kathmandu_1796488631857.jpg', publicId: 'kathmandu-bhaktapur-valley', folder: 'nepal-companion/destinations' },
-  { localPath: 'src/assets/images/dest_everest_1796488631231.jpg', publicId: 'everest-khumbu-namche', folder: 'nepal-companion/destinations' },
-  { localPath: 'src/assets/images/dest_chitwan_1796488633074.jpg', publicId: 'chitwan-national-park', folder: 'nepal-companion/destinations' },
-  { localPath: 'src/assets/images/dest_mustang_1796488634698.jpg', publicId: 'mustang-valley', folder: 'nepal-companion/destinations' },
+  { localPath: 'public/images/hero_himalayas_1796488628529.jpg', publicId: 'hero_himalayas', folder: 'nepal-companion/hero' },
+  { localPath: 'public/images/dest_pokhara_1796488629586.jpg', publicId: 'pokhara-phewa-lake', folder: 'nepal-companion/destinations' },
+  { localPath: 'public/images/dest_kathmandu_1796488631857.jpg', publicId: 'kathmandu-bhaktapur-valley', folder: 'nepal-companion/destinations' },
+  { localPath: 'public/images/dest_everest_1796488631231.jpg', publicId: 'everest-khumbu-namche', folder: 'nepal-companion/destinations' },
+  { localPath: 'public/images/dest_chitwan_1796488633074.jpg', publicId: 'chitwan-national-park', folder: 'nepal-companion/destinations' },
+  { localPath: 'public/images/dest_mustang_1796488634698.jpg', publicId: 'mustang-valley', folder: 'nepal-companion/destinations' },
+  { localPath: 'public/images/dest_poon_hill_1796737813909.jpg', publicId: 'ghorepani-poon-hill', folder: 'nepal-companion/destinations' },
+  { localPath: 'public/images/dest_rara_lake_1796737815073.jpg', publicId: 'rara-lake-mugu', folder: 'nepal-companion/destinations' },
+  { localPath: 'public/images/dest_langtang_valley_1796737816544.jpg', publicId: 'langtang-valley', folder: 'nepal-companion/destinations' },
+  { localPath: 'public/images/dest_lumbini_garden_1796737817222.jpg', publicId: 'lumbini-sacred-garden', folder: 'nepal-companion/destinations' },
+  { localPath: 'public/images/dest_bandipur_town_1796737818605.jpg', publicId: 'bandipur-hilltop', folder: 'nepal-companion/destinations' },
+  { localPath: 'public/images/dest_ilam_tea_1796737819051.jpg', publicId: 'ilam-tea-gardens', folder: 'nepal-companion/destinations' },
   { localPath: 'public/images/sample-payment-qr.png', publicId: 'sample-payment-qr', folder: 'nepal-companion/billing' },
 ];
 

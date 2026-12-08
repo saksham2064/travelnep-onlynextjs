@@ -382,7 +382,15 @@ export interface OfflineQueuedAction {
 
 export type AppRoute =
   | { page: 'home' }
-  | { page: 'explore'; query?: string }
+  | {
+      page: 'explore';
+      query?: string;
+      region?: string;
+      budget?: BudgetTier;
+      category?: string;
+      month?: string;
+      maxDays?: number;
+    }
   | { page: 'destination'; slug: string }
   | { page: 'planner'; addSlug?: string }
   | { page: 'directory'; destinationSlug?: string }

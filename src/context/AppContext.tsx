@@ -74,7 +74,24 @@ function parseRouteFromPath(
   const pathname = (rawPathname || '/').replace(/\/+$/, '') || '/';
 
   if (pathname === '/' || pathname === '') return { page: 'home' };
-  if (pathname === '/explore') return { page: 'explore', query: params?.get('q') || undefined };
+  if (pathname === '/explore') {
+    const budgetRaw = params?.get('budget');
+    const budget =
+      budgetRaw === 'budget' || budgetRaw === 'mid-range' || budgetRaw === 'luxury'
+        ? budgetRaw
+        : undefined;
+    const maxDaysRaw = params?.get('maxDays');
+    const maxDaysNum = maxDaysRaw ? Number(maxDaysRaw) : NaN;
+    return {
+      page: 'explore',
+      query: params?.get('q') || undefined,
+      region: params?.get('region') || undefined,
+      budget,
+      category: params?.get('category') || undefined,
+      month: params?.get('month') || undefined,
+      maxDays: Number.isFinite(maxDaysNum) && maxDaysNum > 0 ? Math.floor(maxDaysNum) : undefined,
+    };
+  }
   if (pathname.startsWith('/destinations/')) {
     const slug = decodeURIComponent(pathname.slice('/destinations/'.length)).trim();
     return slug ? { page: 'destination', slug } : { page: 'explore' };
@@ -101,8 +118,17 @@ function routeToUrl(route: AppRoute): string {
   switch (route.page) {
     case 'home':
       return '/';
-    case 'explore':
-      return route.query ? `/explore?q=${encodeURIComponent(route.query)}` : '/explore';
+    case 'explore': {
+      const qs = new URLSearchParams();
+      if (route.query) qs.set('q', route.query);
+      if (route.region && route.region !== 'all') qs.set('region', route.region);
+      if (route.budget) qs.set('budget', route.budget);
+      if (route.category && route.category !== 'all') qs.set('category', route.category);
+      if (route.month && route.month !== 'all') qs.set('month', route.month);
+      if (route.maxDays && route.maxDays > 0) qs.set('maxDays', String(route.maxDays));
+      const str = qs.toString();
+      return str ? `/explore?${str}` : '/explore';
+    }
     case 'destination':
       return `/destinations/${encodeURIComponent(route.slug)}`;
     case 'planner':

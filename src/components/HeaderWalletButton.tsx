@@ -83,10 +83,10 @@ export const HeaderWalletButton: React.FC = () => {
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-label="Open AI credits wallet"
-        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 font-mono-num ${
+        className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 font-mono-num ${
           isPro
-            ? 'border-teal-700/30 bg-teal-50/70 text-teal-800 hover:bg-teal-50'
-            : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
+            ? 'border-teal-700/30 bg-teal-50/80 text-teal-800 hover:bg-teal-50'
+            : 'border-slate-200 hover:border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
         }`}
       >
         {isPro ? (
@@ -95,11 +95,11 @@ export const HeaderWalletButton: React.FC = () => {
           <Coins className="w-3.5 h-3.5 text-red-700 shrink-0" />
         )}
         <span>{label}</span>
-        <ChevronDown className="w-3 h-3 text-slate-400 shrink-0" />
+        <ChevronDown className={`w-3 h-3 text-slate-400 shrink-0 transition-transform duration-150 ${open ? 'rotate-180' : ''}`} />
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-80 bg-white border border-slate-200 rounded-xl shadow-lg p-4 z-50">
+        <div className="absolute right-0 mt-2 w-80 bg-white border border-slate-200 rounded-xl shadow-xl p-4 z-50">
           {user && wallet ? (
             <>
               <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100">
