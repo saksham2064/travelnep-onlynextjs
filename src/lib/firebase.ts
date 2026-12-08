@@ -19,26 +19,29 @@ function isValidFirestoreDatabaseId(id: string | undefined): id is string {
   return true;
 }
 
-const hasProvisionedConfig = Boolean(
-  firebaseConfig?.projectId &&
-    firebaseConfig.projectId !== 'remixed-project-id' &&
-    firebaseConfig.apiKey
-);
+// Use the project's environment variables only. The applet JSON can belong to
+// a separate Firebase project and cause OAuth authorized-domain mismatches.
+const requiredEnv = {
+  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
+  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
+  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
+  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
+};
 
-// Prefer the Firebase project configured in Vercel/local environment variables.
-// The applet JSON is only a fallback, since it may point to a different project.
-const hasEnvConfig = Boolean(
-  process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID &&
-    process.env.NEXT_PUBLIC_FIREBASE_API_KEY
-);
+const missingEnv = Object.entries(requiredEnv)
+  .filter(([, value]) => !value)
+  .map(([key]) => key);
+
+if (missingEnv.length > 0) {
+  throw new Error(
+    `Missing Firebase environment variables: ${missingEnv.join(', ')}. Configure them in your deployment environment.`
+  );
+}
 
 const config = {
-  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || firebaseConfig.apiKey || '',
-  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || firebaseConfig.authDomain || '',
-  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || firebaseConfig.projectId || '',
-  storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || firebaseConfig.storageBucket || '',
-  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || firebaseConfig.messagingSenderId || '',
-  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID || firebaseConfig.appId || '',
+  ...requiredEnv,
+  storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || undefined,
+  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || undefined,
 };
 
 const app = getApps().length > 0 ? getApp() : initializeApp(config);
