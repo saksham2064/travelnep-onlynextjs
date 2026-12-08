@@ -1,6 +1,4 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import {
   computeFreeFirstDeduction,
   GUEST_DAILY_LIMIT,
@@ -18,28 +16,16 @@ let cachedProjectMeta: FirebaseProjectMeta | null = null;
 
 export function getFirebaseProjectMeta(): FirebaseProjectMeta {
   if (cachedProjectMeta) return cachedProjectMeta;
-  let fileConfig: { projectId?: string; firestoreDatabaseId?: string } = {};
-  try {
-    const p = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    if (fs.existsSync(p)) {
-      fileConfig = JSON.parse(fs.readFileSync(p, 'utf-8'));
-    }
-  } catch {
-    // ignore missing/invalid config file
-  }
-  const hasProvisionedFile = Boolean(
-    fileConfig.projectId && fileConfig.projectId !== 'remixed-project-id'
-  );
-  const projectId = hasProvisionedFile
-    ? fileConfig.projectId!
-    : process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || '';
-  const rawDbId = hasProvisionedFile
-    ? fileConfig.firestoreDatabaseId
-    : process.env.NEXT_PUBLIC_FIREBASE_DATABASE_ID;
+
+  // Keep server-side wallet and token verification aligned with the client
+  // Firebase project. Never prefer the stale AI Studio provisioned JSON file.
+  const projectId = (process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || '').trim();
+  const rawDbId = (process.env.NEXT_PUBLIC_FIREBASE_DATABASE_ID || '').trim();
   const databaseId =
-    rawDbId && rawDbId.trim() && !/^G-[A-Z0-9]+$/i.test(rawDbId.trim())
-      ? rawDbId.trim()
+    rawDbId && !/^G-[A-Z0-9]+$/i.test(rawDbId)
+      ? rawDbId
       : '(default)';
+
   cachedProjectMeta = { projectId, databaseId };
   return cachedProjectMeta;
 }
