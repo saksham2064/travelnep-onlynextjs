@@ -25,29 +25,27 @@ const hasProvisionedConfig = Boolean(
     firebaseConfig.apiKey
 );
 
-const config = hasProvisionedConfig
-  ? {
-      apiKey: firebaseConfig.apiKey,
-      authDomain: firebaseConfig.authDomain,
-      projectId: firebaseConfig.projectId,
-      storageBucket: firebaseConfig.storageBucket,
-      messagingSenderId: firebaseConfig.messagingSenderId,
-      appId: firebaseConfig.appId,
-    }
-  : {
-      apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || '',
-      authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || '',
-      projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || '',
-      storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || '',
-      messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || '',
-      appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID || '',
-    };
+// Prefer the Firebase project configured in Vercel/local environment variables.
+// The applet JSON is only a fallback, since it may point to a different project.
+const hasEnvConfig = Boolean(
+  process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID &&
+    process.env.NEXT_PUBLIC_FIREBASE_API_KEY
+);
+
+const config = {
+  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || firebaseConfig.apiKey || '',
+  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || firebaseConfig.authDomain || '',
+  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || firebaseConfig.projectId || '',
+  storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || firebaseConfig.storageBucket || '',
+  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || firebaseConfig.messagingSenderId || '',
+  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID || firebaseConfig.appId || '',
+};
 
 const app = getApps().length > 0 ? getApp() : initializeApp(config);
 
-const rawDatabaseId = hasProvisionedConfig
-  ? firebaseConfig.firestoreDatabaseId
-  : process.env.NEXT_PUBLIC_FIREBASE_DATABASE_ID;
+const rawDatabaseId =
+  process.env.NEXT_PUBLIC_FIREBASE_DATABASE_ID ||
+  (hasEnvConfig ? undefined : firebaseConfig.firestoreDatabaseId);
 
 const databaseId = isValidFirestoreDatabaseId(rawDatabaseId) ? rawDatabaseId.trim() : '(default)';
 
