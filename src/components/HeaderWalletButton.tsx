@@ -10,6 +10,7 @@ export const HeaderWalletButton: React.FC = () => {
   const { user, signInWithGoogle } = useApp();
   const {
     wallet,
+    walletLoading,
     isPro,
     billingCurrency,
     setBillingCurrency,
@@ -18,6 +19,9 @@ export const HeaderWalletButton: React.FC = () => {
     dailyClaimState,
     claimDailyCredits,
     openUpgradeModal,
+    walletInitError,
+    isInitializingWallet,
+    retryWalletInit,
   } = useWallet();
 
   const [open, setOpen] = useState(false);
@@ -48,9 +52,19 @@ export const HeaderWalletButton: React.FC = () => {
   const freePct = Math.min(100, Math.round((freeCredits / FREE_BUCKET_CAP) * 100));
 
   const label = user
-    ? isPro
-      ? `${totalCredits.toLocaleString()} cr · PRO`
-      : `${totalCredits.toLocaleString()} cr`
+    ? wallet
+      ? isPro
+        ? `${totalCredits.toLocaleString()} cr · PRO`
+        : `${totalCredits.toLocaleString()} cr`
+      : walletLoading
+        ? 'Syncing…'
+        : isInitializingWallet
+          ? 'Activating…'
+          : walletInitError
+            ? 'Retry +50 cr'
+            : !user.emailVerified
+              ? 'Verify email'
+              : 'Activate +50 cr'
     : `${guestRemaining} free ${guestRemaining === 1 ? 'try' : 'tries'}`;
 
   const handleClaim = async () => {
@@ -144,6 +158,49 @@ export const HeaderWalletButton: React.FC = () => {
                 </button>
               </div>
             </>
+          ) : user && (walletLoading || isInitializingWallet) ? (
+            <div className="py-6 flex flex-col items-center justify-center text-center border-b border-slate-100">
+              <div className="w-5 h-5 border-2 border-red-700 border-t-transparent rounded-full animate-spin mb-2" />
+              <p className="text-xs text-slate-600">
+                {isInitializingWallet
+                  ? 'Activating your 50 welcome credits…'
+                  : 'Loading your AI credit wallet…'}
+              </p>
+            </div>
+          ) : user && !user.emailVerified ? (
+            <div className="pb-3 border-b border-slate-100">
+              <p className="text-xs text-slate-500">Email Verification Required</p>
+              <p className="font-semibold text-slate-900 mt-0.5 text-sm">
+                Verify your account for +50 cr
+              </p>
+              <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                Sign in with a verified Google email address to activate your 50 free welcome credits and daily bonus.
+              </p>
+            </div>
+          ) : user ? (
+            <div className="pb-3 border-b border-slate-100">
+              <p className="text-xs text-slate-500">
+                {walletInitError ? 'Wallet Sync Issue' : 'Welcome Credits'}
+              </p>
+              <p className="font-semibold text-slate-900 mt-0.5 text-sm">
+                {walletInitError ? 'Wallet not activated yet' : 'Free AI Welcome Package'}
+              </p>
+              <p
+                className={`text-xs mt-1 leading-relaxed ${
+                  walletInitError ? 'text-red-700' : 'text-slate-600'
+                }`}
+              >
+                {walletInitError || 'Your wallet is not created yet. Activate your 50 free welcome AI credits below.'}
+              </p>
+              <button
+                type="button"
+                disabled={isInitializingWallet}
+                onClick={() => void retryWalletInit()}
+                className="mt-3 w-full py-2 px-3 text-xs font-medium text-white bg-red-700 hover:bg-red-800 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+              >
+                {walletInitError ? 'Retry Wallet Activation (+50 cr)' : 'Activate 50 Welcome Credits'}
+              </button>
+            </div>
           ) : (
             <div className="pb-3 border-b border-slate-100">
               <p className="text-xs text-slate-500">Guest AI Allowance (24h)</p>

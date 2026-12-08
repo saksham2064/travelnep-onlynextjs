@@ -65,3 +65,27 @@ test('entity validators use hasAll and hasOnly on incoming data', () => {
   assert.ok((rules.match(/\.hasOnly\(/g) ?? []).length >= 10, 'Expected strict hasOnly allowlists');
   assert.ok((rules.match(/\.hasAll\(/g) ?? []).length >= 10, 'Expected strict hasAll required checks');
 });
+
+test('businesses allow owner deletion and destinations require admin role', () => {
+  const businessStart = rules.indexOf('match /businesses/{businessId}');
+  assert.ok(businessStart !== -1, 'Missing businesses match block');
+  const businessSection = rules.slice(businessStart, businessStart + 2200);
+  assert.match(businessSection, /allow delete:\s*if\s*isValidId\(businessId\)\s*&&\s*\(isOwner\(existing\(\)\.ownerId\)\s*\|\|\s*isAdmin\(\)\);/);
+
+  const destStart = rules.indexOf('match /destinations/{destinationId}');
+  assert.ok(destStart !== -1, 'Missing destinations match block');
+  const destSection = rules.slice(destStart, destStart + 1500);
+  assert.match(destSection, /allow delete:\s*if\s*isValidId\(destinationId\)\s*&&\s*isAdmin\(\);/);
+});
+
+test('isValidWallet strictly lists all 11 required wallet fields', () => {
+  const requiredKeys = [
+    'user_id', 'plan_tier', 'region_currency', 'free_credits_balance',
+    'paid_credits_balance', 'credits_balance', 'last_daily_claim',
+    'subscription_expires_at', 'payment_provider', 'createdAt', 'updatedAt'
+  ];
+  for (const k of requiredKeys) {
+    assert.ok(rules.includes(`'${k}'`), `Expected isValidWallet to contain key '${k}'`);
+  }
+});
+

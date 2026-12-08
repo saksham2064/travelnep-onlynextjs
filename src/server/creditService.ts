@@ -14,6 +14,10 @@ interface FirebaseProjectMeta {
 
 let cachedProjectMeta: FirebaseProjectMeta | null = null;
 
+export function __resetCachedProjectMetaForTest(): void {
+  cachedProjectMeta = null;
+}
+
 export function getFirebaseProjectMeta(): FirebaseProjectMeta {
   if (cachedProjectMeta) return cachedProjectMeta;
 
@@ -252,14 +256,24 @@ interface WalletSnapshot {
   subscription_expires_at: number | null;
 }
 
+function requireFirebaseProjectMeta(): FirebaseProjectMeta {
+  const meta = getFirebaseProjectMeta();
+  if (!meta.projectId) {
+    throw new Error(
+      'Missing Firebase environment variable: NEXT_PUBLIC_FIREBASE_PROJECT_ID. Configure it in your deployment environment.'
+    );
+  }
+  return meta;
+}
+
 function firestoreDocPath(collection: string, docId: string): string {
-  const { projectId, databaseId } = getFirebaseProjectMeta();
+  const { projectId, databaseId } = requireFirebaseProjectMeta();
   const dbEnc = encodeURIComponent(databaseId);
   return `projects/${projectId}/databases/${dbEnc}/documents/${collection}/${encodeURIComponent(docId)}`;
 }
 
 function firestoreBaseUrl(): string {
-  const { projectId, databaseId } = getFirebaseProjectMeta();
+  const { projectId, databaseId } = requireFirebaseProjectMeta();
   const dbEnc = encodeURIComponent(databaseId);
   return `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${dbEnc}/documents`;
 }
@@ -291,9 +305,12 @@ async function checkIsAdminInFirestore(user: VerifiedFirebaseUser): Promise<bool
   }
 }
 
-async function readWalletRest(user: VerifiedFirebaseUser): Promise<WalletSnapshot> {
+export async function readWalletRest(
+  user: VerifiedFirebaseUser,
+  fetchImpl: typeof fetch = fetch
+): Promise<WalletSnapshot> {
   const url = `${firestoreBaseUrl()}/user_wallets/${encodeURIComponent(user.uid)}`;
-  const res = await fetch(url, {
+  const res = await fetchImpl(url, {
     headers: { Authorization: `Bearer ${user.rawToken}` },
     signal: AbortSignal.timeout(5000),
   });
@@ -302,9 +319,9 @@ async function readWalletRest(user: VerifiedFirebaseUser): Promise<WalletSnapsho
       exists: false,
       plan_tier: 'free',
       region_currency: 'USD',
-      free_credits_balance: WELCOME_CREDITS,
+      free_credits_balance: 0,
       paid_credits_balance: 0,
-      credits_balance: WELCOME_CREDITS,
+      credits_balance: 0,
       subscription_expires_at: null,
     };
   }
@@ -328,9 +345,10 @@ async function readWalletRest(user: VerifiedFirebaseUser): Promise<WalletSnapsho
   };
 }
 
-async function initializeWalletRest(
+export async function initializeWalletRest(
   user: VerifiedFirebaseUser,
-  currency: BillingCurrency = 'USD'
+  currency: BillingCurrency = 'USD',
+  fetchImpl: typeof fetch = fetch
 ): Promise<WalletSnapshot> {
   const commitUrl = `${firestoreBaseUrl()}:commit`;
   const docName = firestoreDocPath('user_wallets', user.uid);
@@ -360,7 +378,7 @@ async function initializeWalletRest(
     ],
   };
 
-  const res = await fetch(commitUrl, {
+  const res = await fetchImpl(commitUrl, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${user.rawToken}`,
@@ -370,12 +388,16 @@ async function initializeWalletRest(
     signal: AbortSignal.timeout(5000),
   });
 
-  if (!res.ok && res.status !== 409 && res.status !== 400) {
+  if (res.status !== 200 && res.status !== 409) {
     const text = await res.text().catch(() => '');
     throw new Error(`Wallet init failed (${res.status}): ${text.slice(0, 180)}`);
   }
 
-  return readWalletRest(user);
+  const snap = await readWalletRest(user, fetchImpl);
+  if (!snap.exists) {
+    throw new Error('Wallet document was not found after initialization.');
+  }
+  return snap;
 }
 
 async function deductWalletWithRetry(

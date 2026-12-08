@@ -9,6 +9,7 @@ import {
   limit,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -81,6 +82,9 @@ interface WalletContextValue {
   handleAiBillingError: (status: number, body: Partial<BillingErrorPayload>) => boolean;
   syncBillingMeta: (meta?: CreditSyncMeta | null) => void;
   requireProOrOpenModal: (featureName: string) => boolean;
+  walletInitError: string | null;
+  isInitializingWallet: boolean;
+  retryWalletInit: () => Promise<boolean>;
 }
 
 const WalletContext = createContext<WalletContextValue | null>(null);
@@ -135,6 +139,8 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [guestRemaining, setGuestRemaining] = useState(GUEST_DAILY_LIMIT);
   const [guestLimit, setGuestLimit] = useState(GUEST_DAILY_LIMIT);
   const [creditNoticeBanner, setCreditNoticeBanner] = useState<string | null>(null);
+  const [walletInitError, setWalletInitError] = useState<string | null>(null);
+  const [isInitializingWallet, setIsInitializingWallet] = useState(false);
 
   const [upgradeRequests, setUpgradeRequests] = useState<ProUpgradeRequest[]>([]);
   const [adminUpgradeRequests, setAdminUpgradeRequests] = useState<ProUpgradeRequest[]>([]);
@@ -143,6 +149,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [nowTick, setNowTick] = useState(0);
 
   const initAttemptedForUid = useRef<string | null>(null);
+  const initInFlightForUid = useRef<string | null>(null);
   const autoClaimAttemptedForUid = useRef<string | null>(null);
 
   // Refresh countdown clock every 60s
@@ -187,7 +194,10 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setUpgradeRequests([]);
       setCustomPrompts([]);
       initAttemptedForUid.current = null;
+      initInFlightForUid.current = null;
       autoClaimAttemptedForUid.current = null;
+      setWalletInitError(null);
+      setIsInitializingWallet(false);
       return;
     }
 
@@ -198,6 +208,8 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setWalletLoading(false);
         if (snap.exists()) {
           setWallet(normalizeWallet(uid, snap.data() as Record<string, unknown>));
+          setWalletInitError(null);
+          initAttemptedForUid.current = uid;
         } else {
           setWallet(null);
         }
@@ -271,19 +283,30 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return unsub;
   }, [authReady, uid, isAdmin]);
 
-  // Auto-initialize 50 welcome credits for new verified users (outside onSnapshot)
-  useEffect(() => {
-    if (!authReady || !user || !user.emailVerified || walletLoading || wallet) return;
-    if (initAttemptedForUid.current === user.uid) return;
-    initAttemptedForUid.current = user.uid;
+  const performWalletInit = useCallback(
+    async (isManual = false): Promise<boolean> => {
+      if (!authReady || !user) return false;
+      if (!user.emailVerified) {
+        if (isManual) {
+          showToast('Please verify your email address to activate your free AI credits.', 'warning');
+        }
+        return false;
+      }
+      const currentUid = user.uid;
+      if (initInFlightForUid.current === currentUid) return false;
 
-    void (async () => {
-      const ref = doc(db, 'user_wallets', user.uid);
+      initInFlightForUid.current = currentUid;
+      setIsInitializingWallet(true);
+      setWalletInitError(null);
       try {
-        const existing = await getDoc(ref);
-        if (!existing.exists()) {
-          await setDoc(ref, {
-            user_id: user.uid,
+        const ref = doc(db, 'user_wallets', currentUid);
+        const created = await runTransaction(db, async (tx) => {
+          const existing = await tx.get(ref);
+          if (existing.exists()) {
+            return false;
+          }
+          tx.set(ref, {
+            user_id: currentUid,
             plan_tier: 'free',
             region_currency: detectedCurrency,
             free_credits_balance: WELCOME_CREDITS,
@@ -295,15 +318,52 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
+          return true;
+        });
+
+        if (created) {
           setCreditNoticeBanner(
             `Welcome to Nepal Companion — +${WELCOME_CREDITS} free AI credits have been added to your wallet.`
           );
+          if (isManual) {
+            showToast(`+${WELCOME_CREDITS} free AI credits activated!`, 'success');
+          }
         }
+        initAttemptedForUid.current = currentUid;
+        return true;
       } catch (err) {
-        console.warn('Wallet auto-init notice:', err);
+        // Reset attempted UID so the user can retry after transient failures
+        initAttemptedForUid.current = null;
+        const msg = err instanceof Error ? err.message : String(err);
+        console.warn('Wallet auto-init notice:', msg);
+        setWalletInitError('Could not initialize your welcome credits. Retry to try again.');
+        if (isManual) {
+          showToast('Could not initialize wallet. Check your connection and retry.', 'error');
+        }
+        return false;
+      } finally {
+        if (initInFlightForUid.current === currentUid) {
+          initInFlightForUid.current = null;
+        }
+        setIsInitializingWallet(false);
       }
-    })();
-  }, [authReady, user, walletLoading, wallet, detectedCurrency]);
+    },
+    [authReady, user, detectedCurrency, showToast]
+  );
+
+  const retryWalletInit = useCallback(async (): Promise<boolean> => {
+    initAttemptedForUid.current = null;
+    return performWalletInit(true);
+  }, [performWalletInit]);
+
+  // Auto-initialize 50 welcome credits once per verified user when wallet is missing.
+  // If auto-init fails, walletInitError prevents a tight retry loop while allowing manual retryWalletInit().
+  useEffect(() => {
+    if (!authReady || !user || !user.emailVerified || walletLoading || wallet || walletInitError) return;
+    if (initAttemptedForUid.current === user.uid || initInFlightForUid.current === user.uid) return;
+    initAttemptedForUid.current = user.uid;
+    void performWalletInit(false);
+  }, [authReady, user, walletLoading, wallet, walletInitError, performWalletInit]);
 
   const dailyClaimState = useMemo(() => {
     if (!wallet) return null;
@@ -651,6 +711,9 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       handleAiBillingError,
       syncBillingMeta,
       requireProOrOpenModal,
+      walletInitError,
+      isInitializingWallet,
+      retryWalletInit,
     }),
     [
       wallet,
@@ -679,6 +742,9 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       handleAiBillingError,
       syncBillingMeta,
       requireProOrOpenModal,
+      walletInitError,
+      isInitializingWallet,
+      retryWalletInit,
     ]
   );
 
