@@ -8,7 +8,6 @@ import {
   Timestamp,
   type Firestore,
 } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
 
 function isValidFirestoreDatabaseId(id: string | undefined): id is string {
   if (!id) return false;
@@ -46,9 +45,7 @@ const config = {
 
 const app = getApps().length > 0 ? getApp() : initializeApp(config);
 
-const rawDatabaseId =
-  process.env.NEXT_PUBLIC_FIREBASE_DATABASE_ID ||
-  (hasEnvConfig ? undefined : firebaseConfig.firestoreDatabaseId);
+const rawDatabaseId = process.env.NEXT_PUBLIC_FIREBASE_DATABASE_ID;
 
 const databaseId = isValidFirestoreDatabaseId(rawDatabaseId) ? rawDatabaseId.trim() : '(default)';
 
