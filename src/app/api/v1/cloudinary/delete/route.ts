@@ -41,7 +41,7 @@ export async function POST(req: Request) {
     return NextResponse.json(out);
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Delete failed.' },
+      { error: 'Unable to delete image. Please try again.' },
       { status: 400 }
     );
   }
