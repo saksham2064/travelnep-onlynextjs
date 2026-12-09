@@ -51,8 +51,7 @@ export async function POST(req: Request) {
   if (!signed) {
     return NextResponse.json(
       {
-        error:
-          'Cloudinary upload credentials are not set yet. Configure NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET in environment secrets.',
+        error: 'Image uploads are temporarily unavailable.',
         code: 'CLOUDINARY_NOT_CONFIGURED',
       },
       { status: 503 }
