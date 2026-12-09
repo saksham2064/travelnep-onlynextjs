@@ -13,7 +13,6 @@ import {
   MapPin,
   Plus,
   Printer,
-  RefreshCw,
   RotateCcw,
   Send,
   Square,
@@ -26,21 +25,11 @@ import { useWallet } from '../context/WalletContext.tsx';
 import { MessageContent } from '../components/MessageContent.tsx';
 import { downloadMarkdownFile, exportTextAsPdf } from '../lib/exportUtils.ts';
 import type {
-  AiProviderMode,
   AssistantConversation,
   AssistantMessage,
   BillingErrorPayload,
   CreditSyncMeta,
 } from '../types/index.ts';
-
-interface OllamaProbe {
-  reachable: boolean;
-  modelInstalled: boolean;
-  model: string;
-  baseUrl?: string;
-  availableModels?: string[];
-  error?: string;
-}
 
 const STORAGE_KEY = 'nepal-companion-chats-v1';
 const MAX_STORED_CHATS = 20;
@@ -103,10 +92,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
   });
   const [activeId, setActiveId] = useState<string>(() => conversations[0]?.id ?? '');
   const [input, setInput] = useState('');
-  const [providerMode, setProviderMode] = useState<AiProviderMode>('gemini');
   const [priorityRouting, setPriorityRouting] = useState(false);
-  const [ollamaStatus, setOllamaStatus] = useState<OllamaProbe | null>(null);
-  const [checkingOllama, setCheckingOllama] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [statusLine, setStatusLine] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -153,30 +139,6 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
       // ignore storage quota errors
     }
   }, [conversations]);
-
-  const probeOllama = useCallback(async () => {
-    setCheckingOllama(true);
-    try {
-      const res = await fetch('/api/v1/ollama/status');
-      if (res.ok) {
-        const data = (await res.json()) as OllamaProbe;
-        setOllamaStatus(data);
-      }
-    } catch {
-      setOllamaStatus({
-        reachable: false,
-        modelInstalled: false,
-        model: 'qwen3:4b',
-        error: 'Could not reach server probe.',
-      });
-    } finally {
-      setCheckingOllama(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void probeOllama();
-  }, [probeOllama]);
 
   useEffect(() => {
     if (initialPrompt && consumedPromptRef.current !== initialPrompt) {
@@ -271,18 +233,12 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
     async (
       chatId: string,
       historyForApi: Array<{ role: 'user' | 'assistant'; content: string }>,
-      assistantMsgId: string,
-      overrideProvider?: AiProviderMode
+      assistantMsgId: string
     ) => {
-      const modeToUse = overrideProvider ?? providerMode;
       const controller = new AbortController();
       abortRef.current = controller;
       setStreaming(true);
-      setStatusLine(
-        modeToUse === 'ollama'
-          ? `Connecting to local Ollama (${ollamaStatus?.model || 'qwen3:4b'})…`
-          : 'Checking Nepal catalog…'
-      );
+      setStatusLine('Checking Nepal catalog…');
 
       try {
         const headers = await getAuthHeaders();
@@ -292,8 +248,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
           signal: controller.signal,
           body: JSON.stringify({
             messages: historyForApi.slice(-24),
-            providerMode: modeToUse,
-            priorityRouting: Boolean(isPro && priorityRouting && modeToUse !== 'ollama'),
+            priorityRouting: Boolean(isPro && priorityRouting),
             customPersonaNote: isPro && activePersona ? activePersona.system_note : undefined,
             profile: buildProfileSnapshot(),
             activeTrip: buildTripSnapshot(),
@@ -306,7 +261,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
           const message =
             errBody.error ||
             (res.status === 402
-              ? 'Insufficient AI credits for Cloud AI.'
+              ? 'Insufficient AI credits for Gemini AI.'
               : `Request failed with HTTP ${res.status}.`);
           updateConversationMessages(chatId, (msgs) =>
             msgs.map((m) =>
@@ -314,7 +269,6 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
                 ? {
                     ...m,
                     error: message,
-                    canFallbackToCloud: false,
                   }
                 : m
             )
@@ -342,11 +296,10 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
           }
 
           if (ev.type === 'meta') {
-            const p = ev.provider === 'ollama' ? 'ollama' : 'gemini';
             const model = typeof ev.model === 'string' ? ev.model : undefined;
             updateConversationMessages(chatId, (msgs) =>
               msgs.map((m) =>
-                m.id === assistantMsgId ? { ...m, providerUsed: p, modelUsed: model } : m
+                m.id === assistantMsgId ? { ...m, providerUsed: 'gemini', modelUsed: model } : m
               )
             );
           } else if (ev.type === 'status') {
@@ -373,7 +326,6 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
               )
             );
           } else if (ev.type === 'done') {
-            const p = ev.provider === 'ollama' ? 'ollama' : 'gemini';
             const model = typeof ev.model === 'string' ? ev.model : undefined;
             const slugs = Array.isArray(ev.referencedSlugs)
               ? ev.referencedSlugs.filter((s): s is string => typeof s === 'string')
@@ -381,7 +333,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
             updateConversationMessages(chatId, (msgs) =>
               msgs.map((m) =>
                 m.id === assistantMsgId
-                  ? { ...m, providerUsed: p, modelUsed: model, referencedSlugs: slugs }
+                  ? { ...m, providerUsed: 'gemini', modelUsed: model, referencedSlugs: slugs }
                   : m
               )
             );
@@ -404,11 +356,10 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
           } else if (ev.type === 'error') {
             const errText =
               typeof ev.error === 'string' ? ev.error : 'Assistant stream encountered an error.';
-            const canFallback = Boolean(ev.canFallbackToCloud);
             updateConversationMessages(chatId, (msgs) =>
               msgs.map((m) =>
                 m.id === assistantMsgId
-                  ? { ...m, error: errText, canFallbackToCloud: canFallback }
+                  ? { ...m, error: errText }
                   : m
               )
             );
@@ -438,7 +389,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
           updateConversationMessages(chatId, (msgs) =>
             msgs.map((m) =>
               m.id === assistantMsgId
-                ? { ...m, error: msg, canFallbackToCloud: modeToUse === 'ollama' }
+                ? { ...m, error: msg }
                 : m
             )
           );
@@ -454,11 +405,9 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
       getAuthHeaders,
       handleAiBillingError,
       isPro,
-      ollamaStatus?.model,
       priorityRouting,
       profile,
       activePlannerTrip,
-      providerMode,
       showToast,
       syncBillingMeta,
       updateConversationMessages,
@@ -481,7 +430,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
       role: 'assistant',
       content: '',
       createdAt: new Date().toISOString(),
-      providerUsed: providerMode === 'ollama' ? 'ollama' : 'gemini',
+      providerUsed: 'gemini',
     };
 
     const nextTitle =
@@ -503,10 +452,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
     await runStream(chatId, historyForApi, assistantMsg.id);
   };
 
-  const handleRetryMessage = async (
-    assistantMsgId: string,
-    overrideProvider?: AiProviderMode
-  ) => {
+  const handleRetryMessage = async (assistantMsgId: string) => {
     if (streaming || !activeConversation) return;
     const idx = activeConversation.messages.findIndex((m) => m.id === assistantMsgId);
     if (idx < 0) return;
@@ -517,8 +463,6 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
       .map((m) => ({ role: m.role, content: m.content }));
     if (prior.length === 0) return;
 
-    if (overrideProvider) setProviderMode(overrideProvider);
-
     updateConversationMessages(activeConversation.id, (msgs) =>
       msgs.map((m) =>
         m.id === assistantMsgId
@@ -526,7 +470,6 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
               ...m,
               content: '',
               error: undefined,
-              canFallbackToCloud: false,
               reasoningSummary: undefined,
               referencedSlugs: undefined,
               creditsDeducted: undefined,
@@ -535,7 +478,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
       )
     );
 
-    await runStream(activeConversation.id, prior, assistantMsgId, overrideProvider);
+    await runStream(activeConversation.id, prior, assistantMsgId);
   };
 
   const handleStop = () => {
@@ -563,7 +506,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
   const handleExportPdf = (msg: AssistantMessage) => {
     if (!requireProOrOpenModal('Print / Save as PDF Export')) return;
     const title = activeConversation?.title || 'Nepal Companion Briefing';
-    const meta = `Exported ${new Date().toLocaleDateString()} · ${msg.providerUsed === 'ollama' ? 'Local Ollama' : 'Cloud AI'} (${msg.modelUsed || 'grounded'})`;
+    const meta = `Exported ${new Date().toLocaleDateString()} · Gemini AI (${msg.modelUsed || 'grounded'})`;
     exportTextAsPdf(title, meta, msg.content);
   };
 
@@ -694,12 +637,9 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
     }
   };
 
-  const costLabel =
-    providerMode === 'ollama'
-      ? 'Free · Local Ollama (0 cr)'
-      : wallet
-        ? `1 credit / message · ${wallet.credits_balance.toLocaleString()} available`
-        : `1 credit / message · ${guestRemaining} free guest actions left`;
+  const costLabel = wallet
+    ? `1 credit / message · ${wallet.credits_balance.toLocaleString()} available`
+    : `1 credit / message · ${guestRemaining} free guest actions left`;
 
   const renderHistoryList = () => (
     <div className="space-y-1 max-h-64 overflow-y-auto pr-1">
@@ -795,84 +735,34 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
             </div>
           )}
 
-          {/* Provider Switcher Bar */}
+          {/* Gemini AI Bar */}
           <div className="px-5 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex items-center bg-white border border-slate-200 rounded-lg p-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => setProviderMode('gemini')}
-                className={`px-3 py-1.5 rounded-md font-medium transition-colors whitespace-nowrap ${
-                  providerMode === 'gemini' || providerMode === 'auto'
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Cloud AI (1 cr)
-              </button>
-              <button
-                type="button"
-                onClick={() => setProviderMode('ollama')}
-                className={`px-3 py-1.5 rounded-md font-medium transition-colors whitespace-nowrap ${
-                  providerMode === 'ollama'
-                    ? 'bg-teal-700 text-white'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Local Ollama ({ollamaStatus?.model || 'qwen3:4b'} · 0 cr)
-              </button>
+            <div className="inline-flex items-center gap-2 text-xs font-medium text-slate-700">
+              <span className="px-2.5 py-1 rounded-md bg-slate-900 text-white whitespace-nowrap">
+                Gemini AI (1 cr)
+              </span>
+              <span className="text-slate-500">Grounded Nepal travel reasoning</span>
             </div>
 
             <div className="flex flex-wrap items-center gap-3 text-xs">
-              {providerMode !== 'ollama' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!isPro) {
-                      requireProOrOpenModal('Priority Reasoning Routing');
-                      return;
-                    }
-                    setPriorityRouting((p) => !p);
-                  }}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border font-medium transition-colors whitespace-nowrap ${
-                    priorityRouting && isPro
-                      ? 'bg-teal-50 border-teal-300 text-teal-800'
-                      : 'bg-white border-slate-200 text-slate-600 hover:border-slate-400'
-                  }`}
-                >
-                  {!isPro && <Lock className="w-3 h-3 text-slate-400" />}
-                  Priority {priorityRouting && isPro ? 'On' : 'Off'}
-                </button>
-              )}
-
-              <div className="flex items-center gap-2 text-slate-600">
-                <span>
-                  Ollama:{' '}
-                  <strong
-                    className={
-                      ollamaStatus?.reachable && ollamaStatus.modelInstalled
-                        ? 'text-teal-700 font-medium'
-                        : 'text-slate-600 font-medium'
-                    }
-                  >
-                    {checkingOllama
-                      ? 'Checking…'
-                      : ollamaStatus?.reachable
-                        ? ollamaStatus.modelInstalled
-                          ? 'Ready'
-                          : 'Model missing'
-                        : 'Offline'}
-                  </strong>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void probeOllama()}
-                  disabled={checkingOllama}
-                  className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-900 underline underline-offset-2 disabled:opacity-50"
-                >
-                  <RefreshCw className={`w-3 h-3 ${checkingOllama ? 'animate-spin' : ''}`} />
-                  Recheck
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!isPro) {
+                    requireProOrOpenModal('Priority Reasoning Routing');
+                    return;
+                  }
+                  setPriorityRouting((p) => !p);
+                }}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border font-medium transition-colors whitespace-nowrap ${
+                  priorityRouting && isPro
+                    ? 'bg-teal-50 border-teal-300 text-teal-800'
+                    : 'bg-white border-slate-200 text-slate-600 hover:border-slate-400'
+                }`}
+              >
+                {!isPro && <Lock className="w-3 h-3 text-slate-400" />}
+                Priority {priorityRouting && isPro ? 'On' : 'Off'}
+              </button>
             </div>
           </div>
 
@@ -901,8 +791,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
                   </h2>
                   <p className="text-sm text-slate-600 leading-relaxed">
                     Compare trekking routes, check permit requirements, estimate daily budgets in NPR,
-                    or switch to Local Ollama for unlimited zero-credit private chat when running on
-                    your own machine.
+                    and get destination-grounded recommendations powered by Gemini AI.
                   </p>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left">
@@ -946,7 +835,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
                     <span className="font-semibold text-slate-800">Nepal Companion</span>
                     <span>·</span>
                     <span>
-                      {msg.providerUsed === 'ollama' ? 'Local Ollama' : 'Cloud AI'}
+                      Gemini AI
                       {msg.modelUsed ? ` (${msg.modelUsed})` : ''}
                     </span>
                     {typeof msg.creditsDeducted === 'number' && (
@@ -985,8 +874,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
                       </button>
                       {showReason && (
                         <div className="px-3 pb-2.5 text-xs text-slate-600 border-t border-slate-200 pt-2">
-                          {msg.reasoningSummary.note} Raw internal thinking tokens are stripped on the
-                          server for clarity.
+                          {msg.reasoningSummary.note} Server-verified reasoning summary.
                         </div>
                       )}
                     </div>
@@ -1006,16 +894,6 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
                           <RotateCcw className="w-3.5 h-3.5" />
                           Retry
                         </button>
-                        {msg.canFallbackToCloud && (
-                          <button
-                            type="button"
-                            disabled={streaming}
-                            onClick={() => void handleRetryMessage(msg.id, 'gemini')}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-red-700 hover:bg-red-800 rounded-lg"
-                          >
-                            Retry with Cloud AI (1 cr)
-                          </button>
-                        )}
                       </div>
                     </div>
                   ) : (

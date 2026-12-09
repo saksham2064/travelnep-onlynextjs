@@ -8,7 +8,11 @@ import {
   parseJsonBody,
 } from '../../../../../server/apiHelpers.ts';
 import { checkAiCreditGate } from '../../../../../server/creditService.ts';
-import { generateContentResilient } from '../../../../../server/geminiService.ts';
+import {
+  formatGeminiError,
+  generateContentResilient,
+  isGeminiConfigured,
+} from '../../../../../server/geminiService.ts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -50,6 +54,16 @@ export async function POST(req: Request) {
     return NextResponse.json(
       { error: parsed.error.issues[0]?.message || 'Invalid file payload.' },
       { status: 400 }
+    );
+  }
+
+  if (!isGeminiConfigured()) {
+    return NextResponse.json(
+      {
+        error:
+          'Gemini AI is not configured on this server yet. Please set GEMINI_API_KEY to enable AI features.',
+      },
+      { status: 503 }
     );
   }
 
@@ -100,9 +114,7 @@ ${content}
       credits,
     });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'File analysis failed.' },
-      { status: 502 }
-    );
+    const formatted = formatGeminiError(err);
+    return NextResponse.json({ error: formatted.message }, { status: formatted.status });
   }
 }

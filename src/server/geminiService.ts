@@ -4,11 +4,23 @@ export const PRIMARY_GEMINI_MODEL = 'gemini-4-hydrogen';
 export const FALLBACK_GEMINI_MODEL = 'gemini-3.1-flash-lite';
 
 let clientInstance: GoogleGenAI | null = null;
+let cachedApiKey: string | null = null;
+
+export class GeminiServiceError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'GeminiServiceError';
+    this.status = status;
+  }
+}
 
 export function getGeminiClient(): GoogleGenAI | null {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') return null;
-  if (!clientInstance) {
+  if (!clientInstance || cachedApiKey !== apiKey) {
+    cachedApiKey = apiKey;
     clientInstance = new GoogleGenAI({
       apiKey,
       httpOptions: {
@@ -25,15 +37,76 @@ export function isGeminiConfigured(): boolean {
   return getGeminiClient() !== null;
 }
 
+function getHttpStatus(err: unknown): number | undefined {
+  const status = (err as { status?: unknown })?.status;
+  return typeof status === 'number' ? status : undefined;
+}
+
+function isAuthOrConfigError(err: unknown): boolean {
+  if (err instanceof GeminiServiceError && (err.status === 503 || err.status === 401 || err.status === 403)) {
+    return true;
+  }
+  const msg = err instanceof Error ? err.message : String(err);
+  const status = getHttpStatus(err);
+  return (
+    status === 401 ||
+    status === 403 ||
+    /\b(API_KEY_INVALID|PERMISSION_DENIED|UNAUTHENTICATED|API key not valid)\b/i.test(msg)
+  );
+}
+
 function isTransientError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
-  const status = (err as { status?: number })?.status;
+  const status = getHttpStatus(err);
   return (
     status === 429 ||
     status === 503 ||
     status === 500 ||
-    /\b(429|503|500|UNAVAILABLE|RESOURCE_EXHAUSTED|overloaded|timeout)\b/i.test(msg)
+    /\b(429|503|500|UNAVAILABLE|RESOURCE_EXHAUSTED|overloaded|timeout|rate limit)\b/i.test(msg)
   );
+}
+
+export function formatGeminiError(err: unknown): { status: number; message: string } {
+  if (err instanceof GeminiServiceError) {
+    return { status: err.status, message: err.message };
+  }
+  const msg = err instanceof Error ? err.message : String(err);
+  const status = getHttpStatus(err);
+
+  if (/\b(GEMINI_API_KEY missing|not configured)\b/i.test(msg)) {
+    return {
+      status: 503,
+      message:
+        'Gemini AI is not configured on this server yet. Please set GEMINI_API_KEY to enable AI features.',
+    };
+  }
+  if (
+    status === 401 ||
+    status === 403 ||
+    /\b(API_KEY_INVALID|PERMISSION_DENIED|UNAUTHENTICATED|API key not valid)\b/i.test(msg)
+  ) {
+    return {
+      status: 503,
+      message:
+        'Gemini AI could not authenticate with the server configuration. Please verify the Gemini API key.',
+    };
+  }
+  if (status === 429 || /\b(429|RESOURCE_EXHAUSTED|quota|rate limit)\b/i.test(msg)) {
+    return {
+      status: 429,
+      message: 'Gemini AI is temporarily busy or rate-limited. Please wait a moment and try again.',
+    };
+  }
+  if (status === 503 || status === 500 || /\b(503|500|UNAVAILABLE|overloaded|timeout)\b/i.test(msg)) {
+    return {
+      status: 503,
+      message: 'Gemini AI is temporarily unavailable. Please try again in a few moments.',
+    };
+  }
+  return {
+    status: 502,
+    message: msg && msg.length <= 240 ? msg : 'Gemini AI request failed. Please try again.',
+  };
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -68,7 +141,10 @@ export async function generateContentResilient(
 ) {
   const ai = getGeminiClient();
   if (!ai) {
-    throw new Error('Cloud AI is not configured on this server (GEMINI_API_KEY missing).');
+    throw new GeminiServiceError(
+      'Gemini AI is not configured on this server yet. Please set GEMINI_API_KEY to enable AI features.',
+      503
+    );
   }
 
   const models = [PRIMARY_GEMINI_MODEL, FALLBACK_GEMINI_MODEL];
@@ -96,8 +172,12 @@ export async function generateContentResilient(
         return { response, modelUsed: model };
       } catch (err) {
         lastError = err;
+        if (isAuthOrConfigError(err)) {
+          const formatted = formatGeminiError(err);
+          throw new GeminiServiceError(formatted.message, formatted.status);
+        }
         if (!isTransientError(err)) {
-          // If primary model returned 404/400, try fallback model once
+          // If primary model returned 404/400, try fallback model once without extra retry
           break;
         }
         if (attempt === 0) {
@@ -107,9 +187,8 @@ export async function generateContentResilient(
     }
   }
 
-  throw lastError instanceof Error
-    ? lastError
-    : new Error('Cloud AI request failed after retries.');
+  const formatted = formatGeminiError(lastError);
+  throw new GeminiServiceError(formatted.message, formatted.status);
 }
 
 /**
@@ -121,7 +200,10 @@ export async function generateContentStreamResilient(
 ) {
   const ai = getGeminiClient();
   if (!ai) {
-    throw new Error('Cloud AI is not configured on this server (GEMINI_API_KEY missing).');
+    throw new GeminiServiceError(
+      'Gemini AI is not configured on this server yet. Please set GEMINI_API_KEY to enable AI features.',
+      503
+    );
   }
 
   const models = [PRIMARY_GEMINI_MODEL, FALLBACK_GEMINI_MODEL];
@@ -149,6 +231,10 @@ export async function generateContentStreamResilient(
         return { stream, modelUsed: model };
       } catch (err) {
         lastError = err;
+        if (isAuthOrConfigError(err)) {
+          const formatted = formatGeminiError(err);
+          throw new GeminiServiceError(formatted.message, formatted.status);
+        }
         if (!isTransientError(err)) break;
         if (attempt === 0) {
           await sleep(500, options.signal);
@@ -157,7 +243,6 @@ export async function generateContentStreamResilient(
     }
   }
 
-  throw lastError instanceof Error
-    ? lastError
-    : new Error('Cloud AI streaming request failed.');
+  const formatted = formatGeminiError(lastError);
+  throw new GeminiServiceError(formatted.message, formatted.status);
 }

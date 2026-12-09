@@ -3,7 +3,7 @@ import { AssistantView } from '../../views/AssistantView.tsx';
 
 export const metadata: Metadata = {
   title: 'AI Travel Assistant',
-  description: 'Streaming Nepal travel advisor grounded in curated destinations with Cloud Gemini and zero-credit Local Ollama.',
+  description: 'Streaming Nepal travel advisor grounded in curated destinations and powered by Gemini AI.',
 };
 
 export default async function AssistantPage({

@@ -10,14 +10,19 @@ import {
   SEED_REPORTS,
 } from '../../../../../data/nepalData.ts';
 import { CREDIT_COSTS } from '../../../../../lib/billing.ts';
-import { buildAssistantSystemPrompt } from '../../../../../lib/ollamaStream.ts';
+import { buildAssistantSystemPrompt } from '../../../../../lib/assistantPrompt.ts';
 import {
   checkAiRateLimit,
   extractReferencedSlugs,
   parseJsonBody,
 } from '../../../../../server/apiHelpers.ts';
 import { checkAiCreditGate } from '../../../../../server/creditService.ts';
-import { generateContentResilient, PRIMARY_GEMINI_MODEL } from '../../../../../server/geminiService.ts';
+import {
+  formatGeminiError,
+  generateContentResilient,
+  isGeminiConfigured,
+  PRIMARY_GEMINI_MODEL,
+} from '../../../../../server/geminiService.ts';
 import { fetchNepalWeather, isWithinNepalBounds } from '../../../../../server/weatherService.ts';
 
 export const runtime = 'nodejs';
@@ -218,7 +223,6 @@ const ChatMessageSchema = z.object({
 
 const AssistantSchema = z.object({
   messages: z.array(ChatMessageSchema).min(1).max(24),
-  providerMode: z.enum(['auto', 'gemini', 'ollama']).default('auto'),
   priorityRouting: z.boolean().optional(),
   customPersonaNote: z.string().max(600).optional(),
   profile: z.record(z.string(), z.unknown()).optional(),
@@ -239,10 +243,20 @@ export async function POST(req: Request) {
 
   const gateRes = await checkAiCreditGate(req, {
     cost: CREDIT_COSTS.standard,
-    featureName: 'Cloud AI Assistant',
+    featureName: 'Gemini AI Assistant',
   });
   if (!gateRes.ok) {
     return NextResponse.json(gateRes.body, { status: gateRes.status });
+  }
+
+  if (!isGeminiConfigured()) {
+    return NextResponse.json(
+      {
+        error:
+          'Gemini AI is not configured on this server yet. Please set GEMINI_API_KEY to enable AI features.',
+      },
+      { status: 503 }
+    );
   }
 
   const d = parsed.data;
@@ -327,9 +341,7 @@ export async function POST(req: Request) {
       credits,
     });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Assistant request failed.' },
-      { status: 502 }
-    );
+    const formatted = formatGeminiError(err);
+    return NextResponse.json({ error: formatted.message }, { status: formatted.status });
   }
 }

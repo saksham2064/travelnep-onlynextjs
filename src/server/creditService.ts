@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   computeFreeFirstDeduction,
   GUEST_DAILY_LIMIT,
@@ -18,17 +20,38 @@ export function __resetCachedProjectMetaForTest(): void {
   cachedProjectMeta = null;
 }
 
+function normalizeDatabaseId(rawDbId: string | undefined): string {
+  const trimmed = (rawDbId || '').trim();
+  return trimmed && !/^G-[A-Z0-9]+$/i.test(trimmed) ? trimmed : '(default)';
+}
+
 export function getFirebaseProjectMeta(): FirebaseProjectMeta {
   if (cachedProjectMeta) return cachedProjectMeta;
 
-  // Keep server-side wallet and token verification aligned with the client
-  // Firebase project. Never prefer the stale AI Studio provisioned JSON file.
+  if (process.env.FIREBASE_TEST_USE_ENV !== '1') {
+    try {
+      const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+      if (fs.existsSync(cfgPath)) {
+        const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as {
+          projectId?: string;
+          firestoreDatabaseId?: string;
+        };
+        const jsonProjectId = (parsed.projectId || '').trim();
+        if (jsonProjectId && jsonProjectId !== 'remixed-project-id') {
+          cachedProjectMeta = {
+            projectId: jsonProjectId,
+            databaseId: normalizeDatabaseId(parsed.firestoreDatabaseId),
+          };
+          return cachedProjectMeta;
+        }
+      }
+    } catch {
+      // Fall back to environment variables if applet config cannot be read
+    }
+  }
+
   const projectId = (process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || '').trim();
-  const rawDbId = (process.env.NEXT_PUBLIC_FIREBASE_DATABASE_ID || '').trim();
-  const databaseId =
-    rawDbId && !/^G-[A-Z0-9]+$/i.test(rawDbId)
-      ? rawDbId
-      : '(default)';
+  const databaseId = normalizeDatabaseId(process.env.NEXT_PUBLIC_FIREBASE_DATABASE_ID);
 
   cachedProjectMeta = { projectId, databaseId };
   return cachedProjectMeta;
@@ -610,7 +633,7 @@ export async function checkAiCreditGate(
         ok: false,
         status: 402,
         body: {
-          error: `This action needs ${options.cost} credit${options.cost === 1 ? '' : 's'}, and you have ${split.available} left. Upgrade to Pro or switch to free Local Ollama.`,
+          error: `This action needs ${options.cost} credit${options.cost === 1 ? '' : 's'}, and you have ${split.available} left. Claim your daily +10 bonus or upgrade to Pro.`,
           code: 'INSUFFICIENT_CREDITS',
           required: options.cost,
           available: split.available,

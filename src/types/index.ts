@@ -28,7 +28,6 @@ export type TripStatus = 'draft' | 'planned' | 'completed';
 export type PlanTier = 'free' | 'pro';
 export type PaymentProvider = 'none' | 'qr_manual';
 export type UpgradeRequestStatus = 'pending' | 'approved' | 'rejected';
-export type AiProviderMode = 'auto' | 'gemini' | 'ollama';
 
 export interface UserProfile {
   uid: string;
@@ -336,7 +335,7 @@ export interface AssistantMessage {
   role: 'user' | 'assistant';
   content: string;
   createdAt: string;
-  providerUsed?: 'gemini' | 'ollama';
+  providerUsed?: 'gemini';
   modelUsed?: string;
   referencedSlugs?: string[];
   reasoningSummary?: {
@@ -346,7 +345,6 @@ export interface AssistantMessage {
   };
   creditsDeducted?: number;
   error?: string;
-  canFallbackToCloud?: boolean;
   fileName?: string;
 }
 

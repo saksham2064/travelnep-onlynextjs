@@ -39,7 +39,7 @@ test('computeFreeFirstDeduction spends free credits before paid credits', () => 
   assert.equal(r3.nextFree, 1);
   assert.equal(r3.nextPaid, 2);
 
-  // 0-cost Local Ollama bypass
+  // 0-cost action succeeds without touching balances
   const r4 = computeFreeFirstDeduction(0, 0, 0);
   assert.equal(r4.ok, true);
   assert.equal(r4.cost, 0);

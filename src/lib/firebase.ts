@@ -9,6 +9,8 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 
+import firebaseConfig from '../../firebase-applet-config.json';
+
 function isValidFirestoreDatabaseId(id: string | undefined): id is string {
   if (!id) return false;
   const trimmed = id.trim();
@@ -18,34 +20,53 @@ function isValidFirestoreDatabaseId(id: string | undefined): id is string {
   return true;
 }
 
-// Use the project's environment variables only. The applet JSON can belong to
-// a separate Firebase project and cause OAuth authorized-domain mismatches.
-const requiredEnv = {
-  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
-  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
-  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
-  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
-};
+const hasProvisionedAppletConfig =
+  Boolean(firebaseConfig?.projectId) &&
+  firebaseConfig.projectId !== 'remixed-project-id' &&
+  Boolean(firebaseConfig?.apiKey) &&
+  Boolean(firebaseConfig?.appId);
 
-const missingEnv = Object.entries(requiredEnv)
+const requiredConfig = hasProvisionedAppletConfig
+  ? {
+      apiKey: firebaseConfig.apiKey,
+      authDomain: firebaseConfig.authDomain,
+      projectId: firebaseConfig.projectId,
+      appId: firebaseConfig.appId,
+    }
+  : {
+      apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
+      authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
+      projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
+      appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
+    };
+
+const missingEnv = Object.entries(requiredConfig)
   .filter(([, value]) => !value)
   .map(([key]) => key);
 
 if (missingEnv.length > 0) {
   throw new Error(
-    `Missing Firebase environment variables: ${missingEnv.join(', ')}. Configure them in your deployment environment.`
+    `Missing Firebase configuration fields: ${missingEnv.join(', ')}. Configure firebase-applet-config.json or NEXT_PUBLIC_FIREBASE_* variables.`
   );
 }
 
 const config = {
-  ...requiredEnv,
-  storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || undefined,
-  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || undefined,
+  ...requiredConfig,
+  storageBucket:
+    (hasProvisionedAppletConfig
+      ? firebaseConfig.storageBucket
+      : process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET) || undefined,
+  messagingSenderId:
+    (hasProvisionedAppletConfig
+      ? firebaseConfig.messagingSenderId
+      : process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID) || undefined,
 };
 
 const app = getApps().length > 0 ? getApp() : initializeApp(config);
 
-const rawDatabaseId = process.env.NEXT_PUBLIC_FIREBASE_DATABASE_ID;
+const rawDatabaseId = hasProvisionedAppletConfig
+  ? firebaseConfig.firestoreDatabaseId
+  : process.env.NEXT_PUBLIC_FIREBASE_DATABASE_ID;
 
 const databaseId = isValidFirestoreDatabaseId(rawDatabaseId) ? rawDatabaseId.trim() : '(default)';
 

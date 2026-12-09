@@ -9,7 +9,11 @@ import {
   parseJsonBody,
 } from '../../../../../server/apiHelpers.ts';
 import { checkAiCreditGate } from '../../../../../server/creditService.ts';
-import { generateContentResilient } from '../../../../../server/geminiService.ts';
+import {
+  formatGeminiError,
+  generateContentResilient,
+  isGeminiConfigured,
+} from '../../../../../server/geminiService.ts';
 import type { Destination, TripDay } from '../../../../../types/index.ts';
 
 export const runtime = 'nodejs';
@@ -59,6 +63,16 @@ export async function POST(req: Request) {
   });
   if (!gateRes.ok) {
     return NextResponse.json(gateRes.body, { status: gateRes.status });
+  }
+
+  if (!isGeminiConfigured()) {
+    return NextResponse.json(
+      {
+        error:
+          'Gemini AI is not configured on this server yet. Please set GEMINI_API_KEY to enable AI features.',
+      },
+      { status: 503 }
+    );
   }
 
   const selectedStops = d.destinationSlugs
@@ -240,7 +254,7 @@ Every day MUST include Morning, Afternoon, and Evening activities, realistic non
       credits,
     });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Itinerary generation failed.';
-    return NextResponse.json({ error: msg }, { status: 502 });
+    const formatted = formatGeminiError(err);
+    return NextResponse.json({ error: formatted.message }, { status: formatted.status });
   }
 }

@@ -698,8 +698,8 @@ export const HomeView: React.FC = () => {
                 welcome AI
               </span>
               <span className="hidden md:inline">
-                <strong className="font-mono-num font-semibold text-teal-300">0 cr</strong> local
-                Ollama chat
+                <strong className="font-mono-num font-semibold text-teal-300">+10/day</strong> daily
+                free bonus
               </span>
             </div>
 
@@ -1026,11 +1026,11 @@ export const HomeView: React.FC = () => {
           className="bg-slate-900 text-white rounded-2xl overflow-hidden border border-slate-800"
         >
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 p-6 sm:p-10 lg:p-12 items-stretch">
-            {/* Left column: Staged AI Trip Architecture & Hybrid Cloud/Local AI */}
+            {/* Left column: Staged AI Trip Architecture & Gemini AI */}
             <div className="lg:col-span-6 flex flex-col justify-between">
               <div>
                 <p className="text-xs font-medium text-teal-300 tracking-wide">
-                  Staged AI Trip Architecture · Hybrid Cloud &amp; Local AI
+                  Staged AI Trip Architecture · Powered by Gemini
                 </p>
                 <h2
                   id="home-planner-heading"
@@ -1045,15 +1045,14 @@ export const HomeView: React.FC = () => {
                 </p>
 
                 <p className="text-xs text-slate-400 mt-3 leading-relaxed max-w-xl">
-                  Stream answers powered by Gemini Cloud AI or switch to your local Ollama{' '}
-                  <code className="font-mono text-slate-200">qwen3:4b</code> instance for unlimited
-                  free chat with automatic reasoning-tag sanitization.
+                  Stream answers powered by Gemini AI using your 50 free welcome credits and +10
+                  daily bonus, or upgrade to Pro for priority reasoning and 2,500 monthly credits.
                 </p>
 
                 <dl className="mt-7 pt-6 border-t border-white/10 grid grid-cols-3 gap-4 text-xs">
                   <div>
-                    <dt className="text-slate-400">Local Ollama</dt>
-                    <dd className="font-mono-num text-lg font-semibold text-teal-300 mt-0.5">0 cr</dd>
+                    <dt className="text-slate-400">Guest trials</dt>
+                    <dd className="font-mono-num text-lg font-semibold text-teal-300 mt-0.5">3 / 24h</dd>
                   </div>
                   <div>
                     <dt className="text-slate-400">Welcome bonus</dt>

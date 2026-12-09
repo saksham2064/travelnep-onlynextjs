@@ -9,7 +9,6 @@ export const GUEST_DAILY_LIMIT = 3;
 export const DAILY_CLAIM_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 export const CREDIT_COSTS = {
-  ollama: 0,
   standard: 1,
   recommendation: 1,
   itinerary_day: 1,

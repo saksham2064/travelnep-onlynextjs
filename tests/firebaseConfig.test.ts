@@ -25,6 +25,7 @@ function withFirebaseEnv(
 ) {
   const prevProject = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
   const prevDb = process.env.NEXT_PUBLIC_FIREBASE_DATABASE_ID;
+  const prevUseEnv = process.env.FIREBASE_TEST_USE_ENV;
 
   const restore = () => {
     if (prevProject !== undefined) {
@@ -37,9 +38,15 @@ function withFirebaseEnv(
     } else {
       delete process.env.NEXT_PUBLIC_FIREBASE_DATABASE_ID;
     }
+    if (prevUseEnv !== undefined) {
+      process.env.FIREBASE_TEST_USE_ENV = prevUseEnv;
+    } else {
+      delete process.env.FIREBASE_TEST_USE_ENV;
+    }
     __resetCachedProjectMetaForTest();
   };
 
+  process.env.FIREBASE_TEST_USE_ENV = '1';
   if (vars.projectId !== undefined) {
     process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID = vars.projectId;
   } else {
@@ -64,14 +71,21 @@ function withFirebaseEnv(
   }
 }
 
-test('getFirebaseProjectMeta reads env vars strictly without falling back to firebase-applet-config.json', () => {
+test('getFirebaseProjectMeta uses provisioned firebase-applet-config.json and rejects G- measurement IDs in env fallback', () => {
+  __resetCachedProjectMetaForTest();
+  const cfg = JSON.parse(
+    fs.readFileSync(path.resolve(process.cwd(), 'firebase-applet-config.json'), 'utf-8')
+  ) as { projectId: string; firestoreDatabaseId: string };
+  const provisioned = getFirebaseProjectMeta();
+  assert.equal(provisioned.projectId, cfg.projectId);
+  assert.equal(provisioned.databaseId, cfg.firestoreDatabaseId);
+
   withFirebaseEnv({ projectId: '  custom-production-project  ' }, () => {
     const meta = getFirebaseProjectMeta();
     assert.equal(meta.projectId, 'custom-production-project');
     assert.equal(meta.databaseId, '(default)');
   });
 
-  // Unset projectId must stay empty rather than silently reading stale JSON
   withFirebaseEnv({}, () => {
     const meta = getFirebaseProjectMeta();
     assert.equal(meta.projectId, '');
@@ -91,16 +105,14 @@ test('getFirebaseProjectMeta reads env vars strictly without falling back to fir
   });
 });
 
-test('client and server Firebase config do not reference firebase-applet-config.json', () => {
+test('client and server Firebase config share provisioned firebase-applet-config.json and pass firestoreDatabaseId', () => {
   const clientSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/lib/firebase.ts'), 'utf-8');
   const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/server/creditService.ts'), 'utf-8');
 
-  assert.ok(!clientSrc.includes('firebase-applet-config.json'), 'Client firebase.ts must not import applet JSON');
-  assert.ok(!serverSrc.includes('firebase-applet-config.json'), 'Server creditService.ts must not read applet JSON');
-  assert.match(clientSrc, /NEXT_PUBLIC_FIREBASE_PROJECT_ID/);
-  assert.match(clientSrc, /NEXT_PUBLIC_FIREBASE_DATABASE_ID/);
-  assert.match(serverSrc, /NEXT_PUBLIC_FIREBASE_PROJECT_ID/);
-  assert.match(serverSrc, /NEXT_PUBLIC_FIREBASE_DATABASE_ID/);
+  assert.match(clientSrc, /firebase-applet-config\.json/);
+  assert.match(clientSrc, /firestoreDatabaseId/);
+  assert.match(serverSrc, /firebase-applet-config\.json/);
+  assert.match(serverSrc, /firestoreDatabaseId/);
 });
 
 test('readWalletRest returns exists:false and zero credits on HTTP 404 (no imaginary credits)', async () => {
