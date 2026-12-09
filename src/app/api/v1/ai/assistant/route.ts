@@ -17,7 +17,11 @@ import {
   parseJsonBody,
 } from '../../../../../server/apiHelpers.ts';
 import { checkAiCreditGate } from '../../../../../server/creditService.ts';
-import { generateContentResilient, PRIMARY_GEMINI_MODEL } from '../../../../../server/geminiService.ts';
+import {
+  formatGeminiError,
+  generateContentResilient,
+  PRIMARY_GEMINI_MODEL,
+} from '../../../../../server/geminiService.ts';
 import { fetchNepalWeather, isWithinNepalBounds } from '../../../../../server/weatherService.ts';
 
 export const runtime = 'nodejs';
@@ -327,9 +331,7 @@ export async function POST(req: Request) {
       credits,
     });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Assistant request failed.' },
-      { status: 502 }
-    );
+    const formatted = formatGeminiError(err);
+    return NextResponse.json({ error: formatted.message }, { status: formatted.status });
   }
 }

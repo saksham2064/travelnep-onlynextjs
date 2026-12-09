@@ -11,6 +11,7 @@ import {
 } from '../../../../../../server/apiHelpers.ts';
 import { checkAiCreditGate } from '../../../../../../server/creditService.ts';
 import {
+  formatGeminiError,
   generateContentStreamResilient,
   PRIMARY_GEMINI_MODEL,
 } from '../../../../../../server/geminiService.ts';
@@ -238,9 +239,10 @@ export async function POST(req: Request) {
           }
         } catch (err) {
           if (!abortController.signal.aborted) {
+            const formatted = formatGeminiError(err);
             emit({
               type: 'error',
-              error: err instanceof Error ? err.message : 'Cloud AI stream interrupted.',
+              error: formatted.message,
               canFallbackToCloud: false,
             });
           }

@@ -5,7 +5,10 @@ import { searchAndRankDestinations, SEED_DESTINATIONS } from '../../../../../dat
 import { CREDIT_COSTS } from '../../../../../lib/billing.ts';
 import { checkAiRateLimit, parseJsonBody } from '../../../../../server/apiHelpers.ts';
 import { checkAiCreditGate } from '../../../../../server/creditService.ts';
-import { generateContentResilient } from '../../../../../server/geminiService.ts';
+import {
+  formatGeminiError,
+  generateContentResilient,
+} from '../../../../../server/geminiService.ts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -133,7 +136,7 @@ ${JSON.stringify(catalogPayload)}`,
       credits,
     });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'AI explanation failed.';
-    return NextResponse.json({ error: msg }, { status: 502 });
+    const formatted = formatGeminiError(err);
+    return NextResponse.json({ error: formatted.message }, { status: formatted.status });
   }
 }

@@ -8,7 +8,10 @@ import {
   parseJsonBody,
 } from '../../../../../server/apiHelpers.ts';
 import { checkAiCreditGate } from '../../../../../server/creditService.ts';
-import { generateContentResilient } from '../../../../../server/geminiService.ts';
+import {
+  formatGeminiError,
+  generateContentResilient,
+} from '../../../../../server/geminiService.ts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -100,9 +103,7 @@ ${content}
       credits,
     });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'File analysis failed.' },
-      { status: 502 }
-    );
+    const formatted = formatGeminiError(err);
+    return NextResponse.json({ error: formatted.message }, { status: formatted.status });
   }
 }

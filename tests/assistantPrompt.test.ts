@@ -33,6 +33,13 @@ test('formatGeminiError maps missing key, rate limits, and auth errors cleanly',
   const authFailed = formatGeminiError(Object.assign(new Error('API_KEY_INVALID'), { status: 403 }));
   assert.equal(authFailed.status, 503);
   assert.match(authFailed.message, /authenticate|API key/i);
+
+  const leakyErr = formatGeminiError(
+    new Error('Fetch failed at https://generativelanguage.googleapis.com/?key=AIzaSySecretLeak12345')
+  );
+  assert.equal(leakyErr.status, 502);
+  assert.ok(!leakyErr.message.includes('AIzaSySecretLeak12345'));
+  assert.ok(!leakyErr.message.includes('https://'));
 });
 
 test('generateContentResilient fails fast with 503 when GEMINI_API_KEY is missing', async () => {

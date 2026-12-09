@@ -9,7 +9,10 @@ import {
   parseJsonBody,
 } from '../../../../../server/apiHelpers.ts';
 import { checkAiCreditGate } from '../../../../../server/creditService.ts';
-import { generateContentResilient } from '../../../../../server/geminiService.ts';
+import {
+  formatGeminiError,
+  generateContentResilient,
+} from '../../../../../server/geminiService.ts';
 import type { Destination, TripDay } from '../../../../../types/index.ts';
 
 export const runtime = 'nodejs';
@@ -240,7 +243,7 @@ Every day MUST include Morning, Afternoon, and Evening activities, realistic non
       credits,
     });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Itinerary generation failed.';
-    return NextResponse.json({ error: msg }, { status: 502 });
+    const formatted = formatGeminiError(err);
+    return NextResponse.json({ error: formatted.message }, { status: formatted.status });
   }
 }
