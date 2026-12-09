@@ -665,6 +665,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err) {
       const code = (err as { code?: string })?.code || '';
       if (code === 'auth/popup-closed-by-user') return;
+      if (code === 'auth/unauthorized-domain') {
+        const hostname = typeof window !== 'undefined' ? window.location.hostname : 'this preview domain';
+        console.error('Firebase Auth unauthorized domain:', hostname, 'Add this hostname in Firebase Console → Authentication → Settings → Authorized domains.');
+        showToast(`Google sign-in is blocked for preview domain "${hostname}". Add this hostname in Firebase Console → Authentication → Settings → Authorized domains, or use the deployed authorized domain.`, 'error');
+        return;
+      }
+      if (code === 'auth/operation-not-allowed') {
+        showToast('Google sign-in is not enabled for this Firebase project. Enable Google under Firebase Console → Authentication → Sign-in method.', 'error');
+        return;
+      }
       showToast(err instanceof Error ? err.message : 'Google sign-in failed.', 'error');
     }
   }, [showToast]);
