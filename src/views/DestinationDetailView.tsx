@@ -6,11 +6,19 @@ import {
   ArrowLeft,
   ArrowRight,
   Bookmark,
+  Calendar,
+  Check,
+  CheckCircle2,
   CloudSun,
   Compass,
+  Copy,
   Download,
   Edit3,
+  ExternalLink,
+  Flag,
   Loader2,
+  MapPin,
+  Mountain,
   Phone,
   ShieldCheck,
   Star,
@@ -23,6 +31,14 @@ import { CostEstimatorCard } from '../components/CostEstimatorCard.tsx';
 import { NepalMap } from '../components/NepalMap.tsx';
 import { pickToneForClimate, SafeImage } from '../components/SafeImage.tsx';
 import type { ConditionReport, WeatherForecast } from '../types/index.ts';
+
+type DetailReportOption = ConditionReport['category'] | 'incorrect_image';
+
+const VERIFICATION_LABELS: Record<string, string> = {
+  baseline_survey: 'Curated editorial baseline',
+  partially_verified: 'Partially field-verified',
+  needs_field_verification: 'Needs on-site confirmation',
+};
 
 export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
   const {
@@ -41,6 +57,7 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
     user,
     signInWithGoogle,
     navigate,
+    showToast,
   } = useApp();
 
   const dest = destinations.find((d) => d.slug === slug);
@@ -49,17 +66,19 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
   const [weather, setWeather] = useState<WeatherForecast | null>(offlineRec?.weather ?? null);
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [weatherError, setWeatherError] = useState<string | null>(null);
+  const [copiedCoords, setCopiedCoords] = useState(false);
 
-  // Review form
+  // Review state
   const [revRating, setRevRating] = useState(5);
   const [revTitle, setRevTitle] = useState('');
   const [revBody, setRevBody] = useState('');
   const [revMonth, setRevMonth] = useState('');
   const [editingReviewId, setEditingReviewId] = useState<string | null>(null);
   const [revBusy, setRevBusy] = useState(false);
+  const [confirmDeleteRevId, setConfirmDeleteRevId] = useState<string | null>(null);
 
-  // Report form
-  const [repCategory, setRepCategory] = useState<ConditionReport['category']>('road_blockage');
+  // Report outdated / correction form
+  const [repOption, setRepOption] = useState<DetailReportOption>('road_blockage');
   const [repLocation, setRepLocation] = useState('');
   const [repDesc, setRepDesc] = useState('');
   const [repBusy, setRepBusy] = useState(false);
@@ -105,7 +124,7 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
     [businesses, slug]
   );
 
-  const destReviews = useMemo(
+  const visibleReviews = useMemo(
     () =>
       reviews.filter(
         (r) =>
@@ -116,6 +135,17 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
     [reviews, slug, user]
   );
 
+  const approvedReviews = useMemo(
+    () => visibleReviews.filter((r) => r.moderationStatus === 'approved'),
+    [visibleReviews]
+  );
+
+  const avgRating = useMemo(() => {
+    if (approvedReviews.length === 0) return null;
+    const sum = approvedReviews.reduce((acc, r) => acc + r.rating, 0);
+    return sum / approvedReviews.length;
+  }, [approvedReviews]);
+
   const destReports = useMemo(
     () =>
       reports.filter(
@@ -124,22 +154,30 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
     [reports, slug]
   );
 
-  const nearbyDests = useMemo(
-    () =>
-      (dest?.nearbySlugs || [])
-        .map((s) => destinations.find((d) => d.slug === s))
-        .filter((d): d is NonNullable<typeof d> => Boolean(d)),
-    [dest, destinations]
-  );
+  const nearbyDests = useMemo(() => {
+    if (!dest) return [];
+    const direct = (dest.nearbySlugs || [])
+      .map((s) => destinations.find((d) => d.slug === s))
+      .filter((d): d is NonNullable<typeof d> => Boolean(d));
+    if (direct.length >= 3) return direct.slice(0, 3);
+    const seen = new Set([dest.slug, ...direct.map((d) => d.slug)]);
+    const regionalExtras = destinations.filter(
+      (d) => !seen.has(d.slug) && d.region === dest.region
+    );
+    return [...direct, ...regionalExtras].slice(0, 3);
+  }, [dest, destinations]);
 
   if (!dest) {
     return (
-      <div className="max-w-[1240px] mx-auto px-4 sm:px-6 py-16 text-center">
+      <div className="max-w-[1240px] mx-auto px-4 sm:px-6 py-20 text-center space-y-4">
         <h1 className="font-display text-2xl font-semibold text-slate-900">Destination not found</h1>
+        <p className="text-sm text-slate-600 max-w-md mx-auto">
+          This destination guide may have moved or is not in the catalog yet.
+        </p>
         <button
           type="button"
           onClick={() => navigate({ page: 'explore' })}
-          className="mt-4 px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg"
+          className="px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
         >
           Back to Explore
         </button>
@@ -149,6 +187,20 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
 
   const isSaved = savedSlugs.includes(dest.slug);
   const isCachedOffline = Boolean(offlineRec);
+  const provinceLabel = dest.province || `${dest.region} Province`;
+  const osmUrl = `https://www.openstreetmap.org/?mlat=${encodeURIComponent(dest.lat.toFixed(5))}&mlon=${encodeURIComponent(dest.lng.toFixed(5))}#map=12/${encodeURIComponent(dest.lat.toFixed(5))}/${encodeURIComponent(dest.lng.toFixed(5))}`;
+
+  const handleCopyCoords = async () => {
+    const coordStr = `${dest.lat.toFixed(5)}, ${dest.lng.toFixed(5)}`;
+    try {
+      await navigator.clipboard.writeText(coordStr);
+      setCopiedCoords(true);
+      showToast('GPS coordinates copied to clipboard.', 'success');
+      setTimeout(() => setCopiedCoords(false), 2000);
+    } catch {
+      showToast(`GPS: ${coordStr}`, 'neutral');
+    }
+  };
 
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -195,11 +247,15 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
     if (repDesc.trim().length < 10) return;
     setRepBusy(true);
     try {
+      const normalizedCategory: ConditionReport['category'] =
+        repOption === 'incorrect_image' ? 'outdated_info' : repOption;
+      const descriptionPayload =
+        repOption === 'incorrect_image' ? `[Incorrect image] ${repDesc.trim()}` : repDesc.trim();
       await submitReport({
-        category: repCategory,
+        category: normalizedCategory,
         targetSlug: dest.slug,
         locationName: repLocation || dest.name,
-        description: repDesc,
+        description: descriptionPayload,
       });
       setRepDesc('');
     } finally {
@@ -207,24 +263,97 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
     }
   };
 
+  const attractionsList =
+    dest.attractions && dest.attractions.length > 0 ? dest.attractions : dest.thingsToDo;
+  const highlightsList =
+    dest.highlights && dest.highlights.length > 0 ? dest.highlights : dest.thingsToDo;
+  const verificationText =
+    VERIFICATION_LABELS[dest.verificationStatus || 'baseline_survey'] ||
+    'Curated editorial baseline';
+
+  const quickActivities = Array.from(
+    new Set([
+      ...(dest.adventureActivities ?? []),
+      ...(dest.culturalExperiences ?? []),
+      ...(dest.familyActivities ?? []),
+    ])
+  ).slice(0, 6);
+
+  const viewpointsAndPhoto = Array.from(
+    new Set([...(dest.viewpoints ?? []), ...(dest.photographySpots ?? [])])
+  ).slice(0, 5);
+
+  const localFoodAndWildlife = Array.from(
+    new Set([...(dest.localFood ?? []), ...(dest.wildlifeNature ?? [])])
+  ).slice(0, 5);
+
+  const bestSeasonSummary =
+    dest.accessInfo?.seasonalAvailability ||
+    (dest.bestMonths.length > 0 ? dest.bestMonths.join(', ') : 'Confirm seasonal conditions');
+
   return (
     <div className="max-w-[1240px] mx-auto px-4 sm:px-6 py-8 space-y-10">
-      <button
-        type="button"
-        onClick={() => navigate({ page: 'explore' })}
-        className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900"
-      >
-        <ArrowLeft className="w-3.5 h-3.5" /> Back to Explore
-      </button>
+      {/* Breadcrumb & Utility Row */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-600">
+          <button
+            type="button"
+            onClick={() => navigate({ page: 'explore' })}
+            className="inline-flex items-center gap-1.5 font-medium text-slate-600 hover:text-slate-900"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> Back to Explore
+          </button>
+          <span className="text-slate-300">/</span>
+          <button
+            type="button"
+            onClick={() => navigate({ page: 'explore', region: dest.region })}
+            className="hover:text-red-700 transition-colors"
+          >
+            {provinceLabel}
+          </button>
+          {dest.district && (
+            <>
+              <span className="text-slate-300">/</span>
+              <span className="text-slate-700 font-medium">{dest.district}</span>
+            </>
+          )}
+        </div>
 
-      {/* Hero Photo & Primary Info */}
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <a
+            href={osmUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 px-3 py-1.5 text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors"
+          >
+            OpenStreetMap <ExternalLink className="w-3 h-3" />
+          </a>
+          <button
+            type="button"
+            onClick={() => void handleCopyCoords()}
+            className="inline-flex items-center gap-1 px-3 py-1.5 font-mono-num text-slate-600 hover:text-slate-900 bg-white border border-slate-200 rounded-lg transition-colors"
+          >
+            {copiedCoords ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-teal-700" /> Copied GPS
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5" /> {dest.lat.toFixed(3)}, {dest.lng.toFixed(3)}
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* Hero Photo & Primary Info Card (matched to BusinessDetailView structure) */}
       <section className="grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] gap-8 items-stretch">
-        <div className="rounded-xl overflow-hidden border border-slate-200 bg-slate-100 min-h-[300px]">
+        <div className="rounded-xl overflow-hidden border border-slate-200 bg-slate-100 min-h-[320px] lg:min-h-[420px]">
           <SafeImage
             src={dest.imageUrl}
-            alt={dest.name}
+            alt={`${dest.name} in ${dest.district || dest.region}, Nepal`}
             label={dest.name}
-            sublabel={`${dest.region} · ${dest.elevationM.toLocaleString()}m`}
+            sublabel={`${dest.district ? `${dest.district} · ` : ''}${dest.region} · ${dest.elevationM.toLocaleString()}m`}
             tone={pickToneForClimate(dest.climate, dest.category)}
             loading="eager"
             className="w-full h-full object-cover"
@@ -233,18 +362,50 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
 
         <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-7 flex flex-col justify-between">
           <div>
-            <p className="text-xs text-slate-500">
-              {dest.region} · {dest.category} · {dest.climate}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <p className="text-slate-500">
+                {provinceLabel} · {dest.category} · {dest.climate}
+              </p>
+              <span className="text-[11px] font-medium text-teal-700">
+                {verificationText}
+              </span>
+            </div>
+
             <h1 className="font-display text-3xl font-semibold text-slate-900 mt-1.5 leading-tight">
               {dest.name}
             </h1>
-            <p className="text-sm text-slate-600 mt-3 leading-relaxed">{dest.shortDescription}</p>
+
+            {dest.alternateNames && dest.alternateNames.length > 0 && (
+              <p className="text-xs text-slate-500 mt-1">
+                Also known as: {dest.alternateNames.join(', ')}
+              </p>
+            )}
+
+            <div className="text-xs text-slate-500 mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="inline-flex items-center gap-1 text-slate-700">
+                <MapPin className="w-3.5 h-3.5 text-red-700" />
+                {[dest.municipality, dest.district, provinceLabel].filter(Boolean).join(', ')}
+              </span>
+              {avgRating !== null ? (
+                <span className="inline-flex items-center gap-1 font-mono-num text-amber-700 font-semibold">
+                  <Star className="w-3.5 h-3.5 fill-current" />
+                  {avgRating.toFixed(1)}/5 ({approvedReviews.length}{' '}
+                  {approvedReviews.length === 1 ? 'review' : 'reviews'})
+                </span>
+              ) : (
+                <span className="text-slate-400">No traveler reviews yet</span>
+              )}
+            </div>
+
+            <p className="text-sm text-slate-600 mt-3.5 leading-relaxed">
+              {dest.tagline || dest.shortDescription}
+            </p>
 
             <dl className="grid grid-cols-2 gap-4 mt-6 pt-5 border-t border-slate-100 text-xs">
               <div>
                 <dt className="text-slate-500">Elevation</dt>
-                <dd className="font-mono-num text-sm font-semibold text-slate-900 mt-0.5">
+                <dd className="font-mono-num text-sm font-semibold text-slate-900 mt-0.5 flex items-center gap-1.5">
+                  <Mountain className="w-3.5 h-3.5 text-slate-400" />
                   {dest.elevationM.toLocaleString()} m
                 </dd>
               </div>
@@ -255,7 +416,7 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
                 </dd>
               </div>
               <div>
-                <dt className="text-slate-500">Daily budget range ({dest.budgetTier})</dt>
+                <dt className="text-slate-500">Est. daily budget ({dest.budgetTier})</dt>
                 <dd className="font-mono-num text-sm font-semibold text-slate-900 mt-0.5">
                   {formatCurrency(dest.minDailyNpr, 'NPR')}–{formatCurrency(dest.maxDailyNpr, 'NPR')}
                   <span className="block text-[11px] font-normal text-slate-500">
@@ -264,22 +425,22 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
                 </dd>
               </div>
               <div>
-                <dt className="text-slate-500">Rating / Difficulty</dt>
-                <dd className="font-mono-num text-sm font-semibold text-slate-900 mt-0.5">
-                  {dest.rating.toFixed(1)}/5 · {dest.difficulty}
+                <dt className="text-slate-500">Best season &amp; difficulty</dt>
+                <dd className="text-slate-900 font-medium mt-0.5 flex items-start gap-1">
+                  <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                  <span>
+                    {dest.bestMonths.slice(0, 4).join(', ')} · {dest.difficulty}
+                  </span>
                 </dd>
               </div>
             </dl>
 
-            <p className="text-xs text-slate-500 mt-4">
-              Best months: <span className="text-slate-800 font-medium">{dest.bestMonths.join(', ')}</span>
-            </p>
-            <p className="text-[11px] text-slate-400 mt-1">
-              Source: {dest.sourceName} · Verified {dest.lastVerifiedAt}
+            <p className="text-[11px] text-slate-400 mt-4">
+              Source: {dest.sourceName} · Updated {dest.lastVerifiedAt}
             </p>
           </div>
 
-          <div className="mt-6 flex flex-wrap gap-2">
+          <div className="mt-6 pt-5 border-t border-slate-100 flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => navigate({ page: 'planner', addSlug: dest.slug })}
@@ -336,51 +497,294 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
         </section>
       )}
 
-      {/* Overview + Highlights + Practicalities */}
+      {/* Main Details Grid (matching BusinessDetailView 1.4fr / 1fr proportions) */}
       <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr] gap-8">
         <div className="space-y-6">
-          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-            <h2 className="font-display text-xl font-semibold text-slate-900">Overview</h2>
-            <p className="text-sm text-slate-700 leading-relaxed max-w-prose">{dest.description}</p>
+          {/* 1. Editorial Overview, Geography & Culture */}
+          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+            <div>
+              <h2 className="font-display text-xl font-semibold text-slate-900">
+                About {dest.name}
+              </h2>
+              <p className="text-sm text-slate-700 mt-3 leading-relaxed whitespace-pre-line max-w-prose">
+                {dest.detailedIntroduction || dest.description}
+              </p>
+            </div>
+
+            {(dest.whatMakesItSpecial || dest.whyTravelersVisit) && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-slate-100">
+                {dest.whatMakesItSpecial && (
+                  <div className="bg-slate-50/80 border border-slate-200/70 rounded-lg p-4">
+                    <h3 className="font-display text-xs font-semibold uppercase tracking-wide text-slate-600">
+                      What makes it special
+                    </h3>
+                    <p className="text-sm text-slate-700 mt-1.5 leading-relaxed">
+                      {dest.whatMakesItSpecial}
+                    </p>
+                  </div>
+                )}
+                {dest.whyTravelersVisit && (
+                  <div className="bg-slate-50/80 border border-slate-200/70 rounded-lg p-4">
+                    <h3 className="font-display text-xs font-semibold uppercase tracking-wide text-slate-600">
+                      Why travelers visit
+                    </h3>
+                    <p className="text-sm text-slate-700 mt-1.5 leading-relaxed">
+                      {dest.whyTravelersVisit}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {(dest.landscapeGeography || dest.culturalSignificance) && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-slate-100 text-sm">
+                {dest.landscapeGeography && (
+                  <div>
+                    <h3 className="font-display text-xs font-semibold text-slate-900">
+                      Landscape &amp; geography
+                    </h3>
+                    <p className="text-slate-700 mt-1 leading-relaxed">{dest.landscapeGeography}</p>
+                  </div>
+                )}
+                {dest.culturalSignificance && (
+                  <div>
+                    <h3 className="font-display text-xs font-semibold text-slate-900">
+                      Cultural &amp; heritage significance
+                    </h3>
+                    <p className="text-slate-700 mt-1 leading-relaxed">{dest.culturalSignificance}</p>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="pt-4 border-t border-slate-100">
               <h3 className="font-display text-sm font-semibold text-slate-900 mb-2.5">
-                Highlights &amp; things to do
+                Top highlights &amp; experiences
               </h3>
-              <ul className="list-disc pl-5 space-y-1.5 text-sm text-slate-700">
-                {dest.thingsToDo.map((t, i) => (
-                  <li key={i}>{t}</li>
+              <ul className="space-y-2 text-sm text-slate-700">
+                {highlightsList.map((item, idx) => (
+                  <li key={idx} className="flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-teal-700 shrink-0 mt-0.5" />
+                    <span>{item}</span>
+                  </li>
                 ))}
               </ul>
             </div>
+
             {dest.tags.length > 0 && (
               <div className="pt-4 border-t border-slate-100 text-xs text-slate-500">
-                <span className="font-medium text-slate-700">Themes &amp; keywords: </span>
+                <span className="font-medium text-slate-700">Themes &amp; discovery tags: </span>
                 <span>{dest.tags.join(' · ')}</span>
               </div>
             )}
           </section>
 
+          {/* 2. Attractions, Viewpoints, Culture & Local Food (2-column matching BusinessDetailView) */}
+          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+              <div>
+                <h2 className="font-display text-base font-semibold text-slate-900 pb-2.5 border-b border-slate-100">
+                  Key attractions ({attractionsList.length})
+                </h2>
+                <ul className="mt-3 space-y-2 text-sm text-slate-700">
+                  {attractionsList.map((attr, idx) => (
+                    <li key={idx} className="flex items-start gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-teal-700 shrink-0 mt-0.5" />
+                      <span>{attr}</span>
+                    </li>
+                  ))}
+                </ul>
+
+                {dest.nearbyAttractions && dest.nearbyAttractions.length > 0 && (
+                  <div className="mt-4 pt-3 border-t border-slate-100">
+                    <p className="text-xs font-semibold text-slate-700 mb-1.5">
+                      Nearby points of interest
+                    </p>
+                    <ul className="space-y-1.5 text-xs text-slate-600">
+                      {dest.nearbyAttractions.map((item, i) => (
+                        <li key={i} className="flex items-start gap-1.5">
+                          <span className="text-slate-400">·</span>
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <h2 className="font-display text-base font-semibold text-slate-900 pb-2.5 border-b border-slate-100">
+                  Activities &amp; local experiences
+                </h2>
+                <ul className="mt-3 space-y-2 text-sm text-slate-700">
+                  {quickActivities.map((act, idx) => (
+                    <li key={idx} className="flex items-start gap-2">
+                      <Check className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
+                      <span>{act}</span>
+                    </li>
+                  ))}
+                </ul>
+
+                {viewpointsAndPhoto.length > 0 && (
+                  <div className="mt-4 pt-3 border-t border-slate-100">
+                    <p className="text-xs font-semibold text-slate-700 mb-1.5">
+                      Viewpoints &amp; photography spots
+                    </p>
+                    <ul className="space-y-1.5 text-xs text-slate-600">
+                      {viewpointsAndPhoto.map((vp, i) => (
+                        <li key={i} className="flex items-start gap-1.5">
+                          <span className="text-slate-400">·</span>
+                          <span>{vp}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {localFoodAndWildlife.length > 0 && (
+              <div className="pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                {dest.localFood && dest.localFood.length > 0 && (
+                  <div>
+                    <h3 className="font-semibold text-slate-800 mb-1">Local food &amp; specialties</h3>
+                    <p className="text-slate-600 leading-relaxed">{dest.localFood.join(' · ')}</p>
+                  </div>
+                )}
+                {dest.wildlifeNature && dest.wildlifeNature.length > 0 && (
+                  <div>
+                    <h3 className="font-semibold text-slate-800 mb-1">Nature &amp; wildlife</h3>
+                    <p className="text-slate-600 leading-relaxed">{dest.wildlifeNature.join(' · ')}</p>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* 3. Transparent Daily Budget Breakdown + Interactive Cost Estimator */}
+          {dest.budgetBreakdown && (
+            <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-slate-100">
+                <h2 className="font-display text-lg font-semibold text-slate-900">
+                  Estimated daily travel budget (NPR)
+                </h2>
+                <span className="text-[11px] text-slate-500">
+                  Planning estimate · verify rates on site
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div className="border border-slate-200 rounded-lg p-3.5 bg-slate-50/60">
+                  <p className="text-slate-500 font-medium">Budget</p>
+                  <p className="font-mono-num text-sm font-semibold text-slate-900 mt-1">
+                    {dest.budgetBreakdown.budgetNprRange}
+                  </p>
+                </div>
+                <div className="border border-slate-200 rounded-lg p-3.5 bg-slate-50/60">
+                  <p className="text-slate-500 font-medium">Mid-range</p>
+                  <p className="font-mono-num text-sm font-semibold text-slate-900 mt-1">
+                    {dest.budgetBreakdown.midRangeNprRange}
+                  </p>
+                </div>
+                <div className="border border-slate-200 rounded-lg p-3.5 bg-slate-50/60">
+                  <p className="text-slate-500 font-medium">Premium</p>
+                  <p className="font-mono-num text-sm font-semibold text-slate-900 mt-1">
+                    {dest.budgetBreakdown.premiumNprRange}
+                  </p>
+                </div>
+              </div>
+
+              <dl className="divide-y divide-slate-100 text-sm">
+                <div className="py-2.5 first:pt-0 grid grid-cols-1 sm:grid-cols-[170px_1fr] gap-1">
+                  <dt className="text-xs font-medium text-slate-500">Accommodation est.</dt>
+                  <dd className="text-slate-700">{dest.budgetBreakdown.accommodationEstimate}</dd>
+                </div>
+                <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[170px_1fr] gap-1">
+                  <dt className="text-xs font-medium text-slate-500">Food &amp; meals est.</dt>
+                  <dd className="text-slate-700">{dest.budgetBreakdown.foodEstimate}</dd>
+                </div>
+                <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[170px_1fr] gap-1">
+                  <dt className="text-xs font-medium text-slate-500">Transport est.</dt>
+                  <dd className="text-slate-700">{dest.budgetBreakdown.transportEstimate}</dd>
+                </div>
+                <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[170px_1fr] gap-1">
+                  <dt className="text-xs font-medium text-slate-500">Permits &amp; guides</dt>
+                  <dd className="text-slate-700">{dest.budgetBreakdown.guidePermitEstimate}</dd>
+                </div>
+                <div className="py-2.5 last:pb-0 grid grid-cols-1 sm:grid-cols-[170px_1fr] gap-1">
+                  <dt className="text-xs font-medium text-slate-500">Activities est.</dt>
+                  <dd className="text-slate-700">{dest.budgetBreakdown.activityEstimate}</dd>
+                </div>
+              </dl>
+
+              <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200/80 rounded-lg px-3.5 py-2.5 leading-relaxed">
+                {dest.budgetBreakdown.estimationBasis}
+              </p>
+            </section>
+          )}
+
+          <CostEstimatorCard
+            destinationSlugs={[dest.slug]}
+            initialDays={dest.recommendedDays}
+            catalog={destinations}
+          />
+
+          {/* 4. Travel Information, Access & Permits */}
           <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
             <h2 className="font-display text-lg font-semibold text-slate-900">
-              Access, permits &amp; entry fees
+              How to reach, transit &amp; permits
             </h2>
-            <dl className="space-y-3 text-sm">
-              <div>
-                <dt className="text-xs font-medium text-slate-500">How to reach</dt>
-                <dd className="text-slate-700 mt-0.5 leading-relaxed">{dest.howToReach}</dd>
+            <dl className="divide-y divide-slate-100 text-sm">
+              <div className="py-2.5 first:pt-0 grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-1">
+                <dt className="text-xs font-medium text-slate-500">Nearest hub &amp; modes</dt>
+                <dd className="text-slate-800">
+                  {dest.accessInfo
+                    ? `${dest.accessInfo.nearestHub} · ${dest.accessInfo.accessModes.join(', ')}`
+                    : dest.region}
+                </dd>
               </div>
-              <div className="pt-3 border-t border-slate-100">
-                <dt className="text-xs font-medium text-slate-500">Travel requirements &amp; permits</dt>
-                <dd className="text-slate-700 mt-0.5 leading-relaxed">{dest.travelRequirements}</dd>
+              <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-1">
+                <dt className="text-xs font-medium text-slate-500">From Kathmandu</dt>
+                <dd className="text-slate-700 leading-relaxed">{dest.howToReach}</dd>
               </div>
-              <div className="pt-3 border-t border-slate-100">
-                <dt className="text-xs font-medium text-slate-500">Entry fee baseline</dt>
-                <dd className="text-slate-700 mt-0.5 leading-relaxed">{dest.entryFeeNote}</dd>
+              {dest.accessInfo?.approxTravelTime && (
+                <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-1">
+                  <dt className="text-xs font-medium text-slate-500">Est. travel time</dt>
+                  <dd className="text-slate-800 font-mono-num text-xs sm:text-sm">
+                    {dest.accessInfo.approxTravelTime}
+                  </dd>
+                </div>
+              )}
+              {dest.accessInfo?.transportLimitations && (
+                <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-1">
+                  <dt className="text-xs font-medium text-slate-500">Transport notes</dt>
+                  <dd className="text-slate-700 leading-relaxed">
+                    {dest.accessInfo.transportLimitations}
+                  </dd>
+                </div>
+              )}
+              <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-1">
+                <dt className="text-xs font-medium text-slate-500">Permits &amp; entry</dt>
+                <dd className="text-slate-700 leading-relaxed">
+                  {dest.travelRequirements} · {dest.entryFeeNote}
+                </dd>
               </div>
+              <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-1">
+                <dt className="text-xs font-medium text-slate-500">Best seasons</dt>
+                <dd className="text-slate-700 leading-relaxed">{bestSeasonSummary}</dd>
+              </div>
+              {dest.accessInfo?.seasonalDisruptions && (
+                <div className="py-2.5 last:pb-0 grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-1">
+                  <dt className="text-xs font-medium text-slate-500">Seasonal risks</dt>
+                  <dd className="text-slate-700 leading-relaxed">
+                    {dest.accessInfo.seasonalDisruptions}
+                  </dd>
+                </div>
+              )}
             </dl>
           </section>
 
-          {/* Live 7-day Open-Meteo Weather Card */}
+          {/* 5. Live 7-day Open-Meteo Weather Card */}
           <section className="bg-white border border-slate-200 rounded-xl p-6">
             <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-100">
               <div className="flex items-center gap-2">
@@ -391,6 +795,10 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
               </div>
               <span className="text-[11px] text-slate-500">Open-Meteo · Asia/Kathmandu</span>
             </div>
+
+            {dest.accessInfo?.weatherNotes && (
+              <p className="text-xs text-slate-600 mt-3">{dest.accessInfo.weatherNotes}</p>
+            )}
 
             {weatherLoading ? (
               <div className="py-8 flex items-center justify-center gap-2 text-xs text-slate-500">
@@ -448,20 +856,111 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
             )}
           </section>
 
-          <CostEstimatorCard
-            destinationSlugs={[dest.slug]}
-            initialDays={dest.recommendedDays}
-            catalog={destinations}
-          />
+          {/* 6. Complete Practical Visitor Guide & Destination Reference Table */}
+          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+            <h2 className="font-display text-lg font-semibold text-slate-900">
+              Practical visitor guide &amp; field reference
+            </h2>
+            <dl className="divide-y divide-slate-100 text-sm">
+              {dest.practicalGuide && (
+                <>
+                  <div className="py-2.5 first:pt-0 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                    <dt className="text-xs font-medium text-slate-500">Accommodation</dt>
+                    <dd className="text-slate-700">{dest.practicalGuide.accommodation}</dd>
+                  </div>
+                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                    <dt className="text-xs font-medium text-slate-500">Food &amp; dining</dt>
+                    <dd className="text-slate-700">{dest.practicalGuide.food}</dd>
+                  </div>
+                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                    <dt className="text-xs font-medium text-slate-500">Drinking water</dt>
+                    <dd className="text-slate-700">{dest.practicalGuide.drinkingWater}</dd>
+                  </div>
+                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                    <dt className="text-xs font-medium text-slate-500">Internet &amp; mobile</dt>
+                    <dd className="text-slate-700">{dest.practicalGuide.internetMobile}</dd>
+                  </div>
+                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                    <dt className="text-xs font-medium text-slate-500">Electricity</dt>
+                    <dd className="text-slate-700">{dest.practicalGuide.electricity}</dd>
+                  </div>
+                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                    <dt className="text-xs font-medium text-slate-500">ATMs &amp; cash</dt>
+                    <dd className="text-slate-700">{dest.practicalGuide.atmCash}</dd>
+                  </div>
+                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                    <dt className="text-xs font-medium text-slate-500">Medical facilities</dt>
+                    <dd className="text-slate-700">{dest.practicalGuide.medicalFacilities}</dd>
+                  </div>
+                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                    <dt className="text-xs font-medium text-slate-500">Accessibility</dt>
+                    <dd className="text-slate-700">{dest.practicalGuide.accessibility}</dd>
+                  </div>
+                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                    <dt className="text-xs font-medium text-slate-500">Local transport</dt>
+                    <dd className="text-slate-700">{dest.practicalGuide.localTransport}</dd>
+                  </div>
+                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                    <dt className="text-xs font-medium text-slate-500">Altitude &amp; safety</dt>
+                    <dd className="text-slate-700">
+                      {dest.practicalGuide.altitudeConsiderations} {dest.practicalGuide.safety}
+                    </dd>
+                  </div>
+                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                    <dt className="text-xs font-medium text-slate-500">Guide requirement</dt>
+                    <dd className="text-slate-700">{dest.practicalGuide.guideRequirements}</dd>
+                  </div>
+                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                    <dt className="text-xs font-medium text-slate-500">Cultural etiquette</dt>
+                    <dd className="text-slate-700">{dest.practicalGuide.culturalEtiquette}</dd>
+                  </div>
+                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                    <dt className="text-xs font-medium text-slate-500">Responsible travel</dt>
+                    <dd className="text-slate-700">{dest.practicalGuide.environmentalResponsibility}</dd>
+                  </div>
+                </>
+              )}
+              <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                <dt className="text-xs font-medium text-slate-500">Province / District</dt>
+                <dd className="text-slate-900">
+                  {[provinceLabel, dest.district, dest.municipality].filter(Boolean).join(' · ')}
+                </dd>
+              </div>
+              <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                <dt className="text-xs font-medium text-slate-500">GPS coordinates</dt>
+                <dd className="text-slate-900 font-mono-num flex items-center gap-3 flex-wrap">
+                  <span>
+                    {dest.lat.toFixed(5)}°N, {dest.lng.toFixed(5)}°E
+                  </span>
+                  <a
+                    href={osmUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-sans text-xs font-medium text-red-700 hover:underline inline-flex items-center gap-1"
+                  >
+                    OpenStreetMap <ExternalLink className="w-3 h-3" />
+                  </a>
+                </dd>
+              </div>
+              <div className="py-2.5 last:pb-0 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                <dt className="text-xs font-medium text-slate-500">Sources &amp; status</dt>
+                <dd className="text-slate-700 text-xs leading-relaxed">
+                  {(dest.sources && dest.sources.length > 0 ? dest.sources : [dest.sourceName]).join(' · ')}{' '}
+                  · {verificationText} · Updated{' '}
+                  <span className="font-mono-num">{dest.lastVerifiedAt}</span>
+                </dd>
+              </div>
+            </dl>
+          </section>
         </div>
 
-        {/* Right Column: Map, Local Verified Businesses, Submit Report */}
+        {/* Right Column: Map, Verified Partners, Suggested Route, Report Issue */}
         <div className="space-y-6">
           <section className="space-y-2">
             <h2 className="font-display text-base font-semibold text-slate-900">
               Location map{' '}
               <span className="font-mono-num text-xs font-normal text-slate-500">
-                ({dest.lat.toFixed(3)}, {dest.lng.toFixed(3)})
+                ({dest.lat.toFixed(4)}, {dest.lng.toFixed(4)})
               </span>
             </h2>
             <NepalMap
@@ -484,10 +983,27 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
                   onSelect: () => navigate({ page: 'businessDetail', id: b.id }),
                 })),
               ]}
-              heightClass="h-72"
+              center={[dest.lat, dest.lng]}
               zoom={11}
+              heightClass="h-72"
             />
           </section>
+
+          {dest.suggestedRoute && (
+            <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-2.5">
+              <h2 className="font-display text-base font-semibold text-slate-900">
+                Suggested routing &amp; pacing
+              </h2>
+              <p className="text-xs text-slate-700 leading-relaxed">{dest.suggestedRoute}</p>
+              <button
+                type="button"
+                onClick={() => navigate({ page: 'planner', addSlug: dest.slug })}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-red-700 hover:underline pt-1"
+              >
+                <Compass className="w-3.5 h-3.5" /> Start itinerary from {dest.name}
+              </button>
+            </section>
+          )}
 
           <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -504,7 +1020,15 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
             </div>
             {localBusinesses.length === 0 ? (
               <p className="text-xs text-slate-500">
-                No verified listings linked yet. Own a local service? Add it via the Business Portal.
+                No verified listings linked yet. Own a lodge, eatery, or guide service here?{' '}
+                <button
+                  type="button"
+                  onClick={() => navigate({ page: 'business' })}
+                  className="text-red-700 font-medium hover:underline"
+                >
+                  Submit via Business Portal
+                </button>
+                .
               </p>
             ) : (
               <div className="divide-y divide-slate-100">
@@ -551,29 +1075,31 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
             )}
           </section>
 
-          {/* Submit Road / Trail Condition Report */}
+          {/* Submit Road / Trail / Destination Correction Report */}
           <form
             onSubmit={(e) => void handleReportSubmit(e)}
             className="bg-white border border-slate-200 rounded-xl p-5 space-y-3"
           >
-            <h2 className="font-display text-base font-semibold text-slate-900">
-              Report road, trail, or price update
+            <h2 className="font-display text-base font-semibold text-slate-900 inline-flex items-center gap-1.5">
+              <Flag className="w-3.5 h-3.5 text-slate-400" />
+              Report outdated info or trail update
             </h2>
             <p className="text-xs text-slate-500">
-              Help keep travelers informed. Admin reviews reports before marking them verified.
+              Help keep travelers informed about closures, fee changes, route hazards, or missing details.
             </p>
             <select
-              value={repCategory}
-              onChange={(e) => setRepCategory(e.target.value as ConditionReport['category'])}
+              value={repOption}
+              onChange={(e) => setRepOption(e.target.value as DetailReportOption)}
               className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg"
             >
               <option value="road_blockage">Road blockage / delay</option>
-              <option value="unsafe_conditions">Unsafe trail / weather conditions</option>
+              <option value="unsafe_conditions">Seasonal access or weather hazard</option>
               <option value="closed_destination">Closed attraction / trail</option>
-              <option value="incorrect_price">Incorrect permit / entry fee</option>
-              <option value="outdated_info">Outdated practical info</option>
-              <option value="wrong_location">Wrong map pin</option>
-              <option value="other">Other</option>
+              <option value="incorrect_price">Incorrect fee or budget estimate</option>
+              <option value="wrong_location">Wrong map pin / coordinates</option>
+              <option value="incorrect_image">Incorrect image / visual mismatch</option>
+              <option value="outdated_info">Outdated transport or practical info</option>
+              <option value="other">Missing attractions / other detail</option>
             </select>
             <input
               type="text"
@@ -582,7 +1108,7 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
               maxLength={140}
               value={repLocation}
               onChange={(e) => setRepLocation(e.target.value)}
-              placeholder="Specific stretch or checkpoint"
+              placeholder="Specific stretch, checkpoint, or detail"
               className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg"
             />
             <textarea
@@ -608,64 +1134,99 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
 
       {/* Community Reviews */}
       <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
-        <h2 className="font-display text-xl font-semibold text-slate-900">
-          Community reviews ({destReviews.length})
-        </h2>
-
-        <div className="divide-y divide-slate-100">
-          {destReviews.map((rev) => {
-            const isMine = Boolean(user && rev.authorId === user.uid && !rev.isSeed);
-            return (
-              <div key={rev.id} className="py-4 first:pt-0">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-semibold text-slate-900">{rev.title}</p>
-                    <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-2">
-                      <span className="inline-flex items-center gap-0.5 text-amber-600 font-mono-num font-semibold">
-                        <Star className="w-3 h-3 fill-current" /> {rev.rating}/5
-                      </span>
-                      <span>·</span>
-                      <span>{rev.authorName}</span>
-                      {rev.visitMonth && (
-                        <>
-                          <span>·</span>
-                          <span>Visited {rev.visitMonth}</span>
-                        </>
-                      )}
-                    </p>
-                  </div>
-                  {isMine && (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingReviewId(rev.id);
-                          setRevRating(rev.rating);
-                          setRevTitle(rev.title);
-                          setRevBody(rev.body);
-                          setRevMonth(rev.visitMonth || '');
-                        }}
-                        aria-label="Edit review"
-                        className="p-1.5 text-slate-500 hover:text-slate-900 border border-slate-200 rounded-md"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void deleteReview(rev.id)}
-                        aria-label="Delete review"
-                        className="p-1.5 text-slate-500 hover:text-red-700 border border-slate-200 rounded-md"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-                <p className="text-sm text-slate-700 mt-2 leading-relaxed">{rev.body}</p>
-              </div>
-            );
-          })}
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="font-display text-xl font-semibold text-slate-900">
+            Community reviews ({visibleReviews.length})
+          </h2>
+          {avgRating !== null && (
+            <span className="inline-flex items-center gap-1 text-xs font-mono-num font-semibold text-amber-700">
+              <Star className="w-3.5 h-3.5 fill-current" /> {avgRating.toFixed(1)} average
+            </span>
+          )}
         </div>
+
+        {visibleReviews.length === 0 ? (
+          <p className="text-sm text-slate-500">
+            No traveler reviews yet. Share a first-hand field note below after visiting.
+          </p>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {visibleReviews.map((rev) => {
+              const isMine = Boolean(user && rev.authorId === user.uid && !rev.isSeed);
+              return (
+                <div key={rev.id} className="py-4 first:pt-0">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900">{rev.title}</p>
+                      <p className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-0.5 text-amber-600 font-mono-num font-semibold">
+                          <Star className="w-3 h-3 fill-current" /> {rev.rating}/5
+                        </span>
+                        <span>·</span>
+                        <span>{rev.authorName}</span>
+                        {rev.visitMonth && (
+                          <>
+                            <span>·</span>
+                            <span>Visited {rev.visitMonth}</span>
+                          </>
+                        )}
+                      </p>
+                    </div>
+                    {isMine && (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingReviewId(rev.id);
+                            setRevRating(rev.rating);
+                            setRevTitle(rev.title);
+                            setRevBody(rev.body);
+                            setRevMonth(rev.visitMonth || '');
+                          }}
+                          aria-label="Edit review"
+                          className="p-1.5 text-slate-500 hover:text-slate-900 border border-slate-200 rounded-md"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        {confirmDeleteRevId === rev.id ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmDeleteRevId(null);
+                                void deleteReview(rev.id);
+                              }}
+                              className="px-2 py-1 text-[11px] font-medium text-white bg-red-700 rounded-md"
+                            >
+                              Delete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteRevId(null)}
+                              className="px-1.5 py-1 text-[11px] text-slate-500 hover:text-slate-900"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteRevId(rev.id)}
+                            aria-label="Delete review"
+                            className="p-1.5 text-slate-500 hover:text-red-700 border border-slate-200 rounded-md"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-sm text-slate-700 mt-2 leading-relaxed">{rev.body}</p>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         <form onSubmit={(e) => void handleReviewSubmit(e)} className="pt-5 border-t border-slate-200 space-y-3">
           <h3 className="font-display text-sm font-semibold text-slate-900">
@@ -733,6 +1294,7 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
                   setEditingReviewId(null);
                   setRevTitle('');
                   setRevBody('');
+                  setRevMonth('');
                 }}
                 className="px-3 py-2 text-xs text-slate-600 hover:text-slate-900"
               >
@@ -743,39 +1305,77 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
         </form>
       </section>
 
-      {/* Nearby Destinations */}
+      {/* Nearby & Combinable Destinations */}
       {nearbyDests.length > 0 && (
         <section className="space-y-4">
-          <h2 className="font-display text-xl font-semibold text-slate-900">
-            Combine with nearby regions
-          </h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-xl font-semibold text-slate-900">
+              Combine with nearby destinations
+            </h2>
+            <button
+              type="button"
+              onClick={() => navigate({ page: 'explore', region: dest.region })}
+              className="text-xs font-medium text-red-700 hover:underline"
+            >
+              View all in {provinceLabel}
+            </button>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
             {nearbyDests.map((nd) => (
-              <button
+              <div
                 key={nd.slug}
-                type="button"
-                onClick={() => navigate({ page: 'destination', slug: nd.slug })}
-                className="text-left bg-white border border-slate-200 hover:border-slate-300 rounded-xl overflow-hidden transition-colors"
+                className="bg-white border border-slate-200 hover:border-slate-300 rounded-xl overflow-hidden flex flex-col justify-between transition-colors"
               >
-                <div className="aspect-[16/10] bg-slate-100">
-                  <SafeImage
-                    src={nd.imageUrl}
-                    alt={nd.name}
-                    label={nd.name}
-                    sublabel={`${nd.region} · ${nd.elevationM.toLocaleString()}m`}
-                    tone={pickToneForClimate(nd.climate, nd.category)}
-                    className="w-full h-full object-cover"
-                  />
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => navigate({ page: 'destination', slug: nd.slug })}
+                    className="block w-full aspect-[16/10] bg-slate-100 overflow-hidden"
+                  >
+                    <SafeImage
+                      src={nd.imageUrl}
+                      alt={nd.name}
+                      label={nd.name}
+                      sublabel={`${nd.district ? `${nd.district} · ` : ''}${nd.region} · ${nd.elevationM.toLocaleString()}m`}
+                      tone={pickToneForClimate(nd.climate, nd.category)}
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                  <div className="p-4 space-y-1.5">
+                    <p className="text-xs text-slate-500">
+                      {nd.district || nd.region} · {nd.visitDurationLabel}
+                    </p>
+                    <h3 className="font-display text-base font-semibold text-slate-900">
+                      <button
+                        type="button"
+                        onClick={() => navigate({ page: 'destination', slug: nd.slug })}
+                        className="text-left hover:text-red-700 transition-colors"
+                      >
+                        {nd.name}
+                      </button>
+                    </h3>
+                    <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">
+                      {nd.shortDescription}
+                    </p>
+                  </div>
                 </div>
-                <div className="p-4">
-                  <p className="text-xs text-slate-500">
-                    {nd.region} · {nd.visitDurationLabel}
-                  </p>
-                  <p className="font-display text-base font-semibold text-slate-900 mt-0.5">
-                    {nd.name}
-                  </p>
+                <div className="px-4 pb-4 pt-1 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => navigate({ page: 'destination', slug: nd.slug })}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
+                  >
+                    Read guide <ArrowRight className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate({ page: 'planner', addSlug: nd.slug })}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg"
+                  >
+                    <Compass className="w-3 h-3 text-red-700" /> Add
+                  </button>
                 </div>
-              </button>
+              </div>
             ))}
           </div>
         </section>

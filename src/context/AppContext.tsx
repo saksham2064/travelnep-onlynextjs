@@ -423,7 +423,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     if (!authReady) return;
     const unsubDest = onSnapshot(
-      query(collection(db, 'destinations'), limit(40)),
+      query(collection(db, 'destinations'), limit(200)),
       (snap) => {
         setFsDestinations(snap.docs.map((d) => ({ ...(d.data() as Destination), slug: d.id })));
       },
@@ -593,11 +593,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [authReady, uid, isAdmin]);
 
-  // Merge Firestore destinations on top of 12 authoritative seed records
+  // Merge Firestore destinations on top of authoritative seed records
   const destinations = useMemo(() => {
     const map = new Map<string, Destination>();
     for (const d of SEED_DESTINATIONS) map.set(d.slug, d);
-    for (const d of fsDestinations) map.set(d.slug, d);
+    for (const d of fsDestinations) {
+      const base = map.get(d.slug);
+      map.set(d.slug, base ? { ...base, ...d } : d);
+    }
     return Array.from(map.values());
   }, [fsDestinations]);
 
@@ -1025,7 +1028,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         travelRequirements: dest.travelRequirements.trim().slice(0, 1000),
         entryFeeNote: dest.entryFeeNote.trim().slice(0, 600),
         nearbySlugs: dest.nearbySlugs.slice(0, 10),
-        rating: Math.max(0, Math.min(5, Number(dest.rating) || 4.5)),
+        rating: Math.max(
+          0,
+          Math.min(5, Number.isFinite(Number(dest.rating)) ? Number(dest.rating) : 0)
+        ),
         popularityScore: Math.max(0, Math.min(100, Math.round(Number(dest.popularityScore) || 75))),
         featured: Boolean(dest.featured),
         sourceName: dest.sourceName.trim().slice(0, 160),

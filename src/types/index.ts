@@ -51,6 +51,61 @@ export interface UserProfile {
   updatedAt?: unknown;
 }
 
+export type NepalProvince =
+  | 'Koshi Province'
+  | 'Madhesh Province'
+  | 'Bagmati Province'
+  | 'Gandaki Province'
+  | 'Lumbini Province'
+  | 'Karnali Province'
+  | 'Sudurpashchim Province';
+
+export type DestinationVerificationStatus =
+  | 'baseline_survey'
+  | 'partially_verified'
+  | 'needs_field_verification';
+
+export interface DestinationBudgetBreakdown {
+  budgetNprRange: string;
+  midRangeNprRange: string;
+  premiumNprRange: string;
+  accommodationEstimate: string;
+  foodEstimate: string;
+  transportEstimate: string;
+  guidePermitEstimate: string;
+  activityEstimate: string;
+  estimationBasis: string;
+}
+
+export interface DestinationAccessInfo {
+  fromKathmandu: string;
+  nearestHub: string;
+  accessModes: string[];
+  approxTravelTime: string;
+  transportLimitations: string;
+  seasonalDisruptions: string;
+  seasonalAvailability: string;
+  weatherNotes: string;
+}
+
+export interface DestinationPracticalGuide {
+  accommodation: string;
+  food: string;
+  drinkingWater: string;
+  internetMobile: string;
+  electricity: string;
+  medicalFacilities: string;
+  atmCash: string;
+  accessibility: string;
+  localTransport: string;
+  safety: string;
+  altitudeConsiderations: string;
+  requiredPermits: string;
+  guideRequirements: string;
+  culturalEtiquette: string;
+  environmentalResponsibility: string;
+}
+
 export interface Destination {
   slug: string;
   name: string;
@@ -83,6 +138,35 @@ export interface Destination {
   sourceName: string;
   lastVerifiedAt: string;
   updatedAt?: unknown;
+  // Extended Destination Profile fields (hydrated from catalog / optional in Firestore)
+  province?: NepalProvince;
+  district?: string;
+  municipality?: string;
+  alternateNames?: string[];
+  tagline?: string;
+  detailedIntroduction?: string;
+  whatMakesItSpecial?: string;
+  whyTravelersVisit?: string;
+  landscapeGeography?: string;
+  culturalSignificance?: string;
+  highlights?: string[];
+  attractions?: string[];
+  nearbyAttractions?: string[];
+  activities?: string[];
+  photographySpots?: string[];
+  viewpoints?: string[];
+  adventureActivities?: string[];
+  culturalExperiences?: string[];
+  localFood?: string[];
+  wildlifeNature?: string[];
+  familyActivities?: string[];
+  budgetBreakdown?: DestinationBudgetBreakdown;
+  accessInfo?: DestinationAccessInfo;
+  practicalGuide?: DestinationPracticalGuide;
+  recommendedCombinations?: string[];
+  suggestedRoute?: string;
+  verificationStatus?: DestinationVerificationStatus;
+  sources?: string[];
 }
 
 export interface RankedDestination {

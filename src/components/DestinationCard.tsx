@@ -11,6 +11,7 @@ interface DestinationCardProps {
   saved: boolean;
   onSelect: (slug: string) => void;
   onToggleSave: (slug: string, name: string) => void;
+  reviewStats?: { average: number; count: number };
   matchReasons?: string[];
   showMatchReasons?: boolean;
   variant?: 'default' | 'featured';
@@ -23,6 +24,7 @@ export const DestinationCard: React.FC<DestinationCardProps> = ({
   saved,
   onSelect,
   onToggleSave,
+  reviewStats,
   matchReasons = [],
   showMatchReasons = false,
   variant = 'default',
@@ -36,6 +38,16 @@ export const DestinationCard: React.FC<DestinationCardProps> = ({
         : `${d.bestMonths.slice(0, 3).join(', ')} +${d.bestMonths.length - 3}`
       : 'Year-round';
 
+  const displayRating = reviewStats
+    ? reviewStats.count > 0
+      ? reviewStats.average
+      : 0
+    : d.rating > 0
+      ? d.rating
+      : 0;
+
+  const locationLabel = d.district ? `${d.district} · ${d.region}` : d.region;
+
   if (variant === 'featured') {
     return (
       <article className="group bg-white border border-slate-200 rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 hover:border-slate-300 hover:shadow-[0_12px_32px_-16px_rgba(15,23,42,0.14)] transition-[border-color,box-shadow] duration-200">
@@ -48,9 +60,9 @@ export const DestinationCard: React.FC<DestinationCardProps> = ({
           >
             <SafeImage
               src={d.imageUrl}
-              alt={`${d.name} in ${d.region}, Nepal`}
+              alt={`${d.name} in ${locationLabel}, Nepal`}
               label={d.name}
-              sublabel={`${d.region} · ${d.elevationM.toLocaleString()}m`}
+              sublabel={`${locationLabel} · ${d.elevationM.toLocaleString()}m`}
               tone={pickToneForClimate(d.climate, d.category)}
               loading={imagePriority ? 'eager' : 'lazy'}
               className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300 ease-out"
@@ -77,14 +89,16 @@ export const DestinationCard: React.FC<DestinationCardProps> = ({
               <span className="font-medium text-red-700">
                 {eyebrow || 'Featured destination'}
               </span>
-              <span className="inline-flex items-center gap-1 font-mono-num font-medium text-slate-800 shrink-0">
-                <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
-                {d.rating.toFixed(1)}
-              </span>
+              {displayRating > 0 && (
+                <span className="inline-flex items-center gap-1 font-mono-num font-medium text-slate-800 shrink-0">
+                  <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
+                  {displayRating.toFixed(1)}
+                </span>
+              )}
             </div>
 
             <p className="text-xs text-slate-500 mt-3">
-              {d.region} · {d.category} · {d.difficulty}
+              {locationLabel} · {d.category} · {d.difficulty}
             </p>
 
             <h3 className="font-display text-2xl sm:text-[1.75rem] font-semibold tracking-tight text-slate-900 mt-1.5 leading-tight">
@@ -159,9 +173,9 @@ export const DestinationCard: React.FC<DestinationCardProps> = ({
         >
           <SafeImage
             src={d.imageUrl}
-            alt={`${d.name} in ${d.region}, Nepal`}
+            alt={`${d.name} in ${locationLabel}, Nepal`}
             label={d.name}
-            sublabel={`${d.region} · ${d.elevationM.toLocaleString()}m`}
+            sublabel={`${locationLabel} · ${d.elevationM.toLocaleString()}m`}
             tone={pickToneForClimate(d.climate, d.category)}
             loading={imagePriority ? 'eager' : 'lazy'}
             className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300 ease-out"
@@ -187,13 +201,15 @@ export const DestinationCard: React.FC<DestinationCardProps> = ({
         <div>
           <div className="flex items-center justify-between gap-2 text-xs">
             <p className="text-slate-500 truncate">
-              {d.region} · {d.category} ·{' '}
+              {locationLabel} · {d.category} ·{' '}
               <span className="font-mono-num">{d.elevationM.toLocaleString()}m</span>
             </p>
-            <span className="inline-flex items-center gap-1 font-mono-num font-medium text-slate-800 shrink-0">
-              <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
-              {d.rating.toFixed(1)}
-            </span>
+            {displayRating > 0 && (
+              <span className="inline-flex items-center gap-1 font-mono-num font-medium text-slate-800 shrink-0">
+                <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
+                {displayRating.toFixed(1)}
+              </span>
+            )}
           </div>
 
           <h3 className="font-display text-lg font-semibold text-slate-900 mt-1.5 leading-snug">

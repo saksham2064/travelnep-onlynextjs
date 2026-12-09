@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Mountain } from 'lucide-react';
 import { safeExternalUrl } from '../data/nepalData.ts';
 
@@ -47,6 +47,10 @@ export const SafeImage: React.FC<SafeImageProps> = ({
 }) => {
   const [failed, setFailed] = useState(false);
   const validSrc = safeExternalUrl(src);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [validSrc]);
 
   if (validSrc && !failed) {
     return (

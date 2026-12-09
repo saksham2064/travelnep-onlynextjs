@@ -16,7 +16,7 @@ export interface GroundedPromptOptions {
 export function buildAssistantSystemPrompt(opts: GroundedPromptOptions): string {
   const catalogLines = opts.catalog.map(
     (d) =>
-      `- ${d.name} [slug: ${d.slug}] | ${d.region} | ${d.category} | ${d.elevationM}m | ${d.budgetTier} (NPR ${d.minDailyNpr}–${d.maxDailyNpr}/day) | ${d.visitDurationLabel} | Best: ${d.bestMonths.join(', ')} | Permits/Entry: ${d.entryFeeNote}`
+      `- ${d.name} [slug: ${d.slug}] | ${d.province || d.region}${d.district ? ` (${d.district})` : ''} | ${d.category} | ${d.elevationM}m | ${d.budgetTier} (NPR ${d.minDailyNpr}–${d.maxDailyNpr}/day) | ${d.visitDurationLabel} | Best: ${d.bestMonths.join(', ')} | Permits/Entry: ${d.entryFeeNote}`
   );
 
   const sections: string[] = [

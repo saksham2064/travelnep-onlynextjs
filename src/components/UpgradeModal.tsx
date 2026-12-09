@@ -164,7 +164,7 @@ export const UpgradeModal: React.FC = () => {
                   </li>
                   <li className="flex items-start gap-2">
                     <Check className="w-3.5 h-3.5 text-teal-700 shrink-0 mt-0.5" />
-                    <span>12 curated guides, live Open-Meteo weather &amp; offline vault</span>
+                    <span>115+ curated guides, live Open-Meteo weather &amp; offline vault</span>
                   </li>
                 </ul>
               </div>

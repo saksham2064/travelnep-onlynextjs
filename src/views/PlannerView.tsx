@@ -107,6 +107,8 @@ export const PlannerView: React.FC<{ addSlug?: string }> = ({ addSlug }) => {
   const [newActTitle, setNewActTitle] = useState('');
   const [newActDesc, setNewActDesc] = useState('');
   const [newActCost, setNewActCost] = useState(1200);
+  const [stopQuery, setStopQuery] = useState('');
+  const [stopRegion, setStopRegion] = useState('all');
 
   useEffect(() => {
     if (!addSlug) return;
@@ -689,30 +691,97 @@ export const PlannerView: React.FC<{ addSlug?: string }> = ({ addSlug }) => {
             </label>
           </div>
 
-          <div>
-            <p className="text-xs font-medium text-slate-700 mb-2">
-              Destinations in route order ({destinationSlugs.length} selected)
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {destinations.map((d) => {
-                const idx = destinationSlugs.indexOf(d.slug);
-                const selected = idx !== -1;
-                return (
-                  <button
-                    key={d.slug}
-                    type="button"
-                    onClick={() => toggleStop(d.slug)}
-                    className={`px-2.5 py-1.5 text-xs rounded-md border transition-colors whitespace-nowrap ${
-                      selected
-                        ? 'bg-red-700 text-white border-red-700 font-medium'
-                        : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
-                    }`}
-                  >
-                    {selected ? `${idx + 1}. ` : ''}
-                    {d.name.split('&')[0].trim()}
-                  </button>
-                );
-              })}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-medium text-slate-700">
+                Destinations in route order ({destinationSlugs.length} selected)
+              </p>
+              <span className="text-[11px] text-slate-500">
+                Click to add or remove from route
+              </span>
+            </div>
+
+            {destinationSlugs.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
+                {destinationSlugs.map((slug, idx) => {
+                  const destObj = destinations.find((d) => d.slug === slug);
+                  return (
+                    <span
+                      key={slug}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium bg-red-700 text-white rounded-md"
+                    >
+                      <span className="font-mono-num">{idx + 1}.</span>
+                      <span>{destObj?.name.split('&')[0].trim() || slug}</span>
+                      <button
+                        type="button"
+                        onClick={() => toggleStop(slug)}
+                        aria-label={`Remove ${destObj?.name || slug}`}
+                        className="hover:text-red-200 transition-colors"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_165px] gap-2">
+              <input
+                type="text"
+                value={stopQuery}
+                onChange={(e) => setStopQuery(e.target.value)}
+                placeholder={`Filter ${destinations.length} destinations by name, district, or tag…`}
+                aria-label="Filter trip stops"
+                className="px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+              />
+              <select
+                aria-label="Filter stops by region"
+                value={stopRegion}
+                onChange={(e) => setStopRegion(e.target.value)}
+                className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+              >
+                <option value="all">All provinces</option>
+                {Array.from(new Set(destinations.map((d) => d.region)))
+                  .sort()
+                  .map((reg) => (
+                    <option key={reg} value={reg}>
+                      {reg}
+                    </option>
+                  ))}
+              </select>
+            </div>
+
+            <div className="max-h-44 overflow-y-auto border border-slate-200 rounded-lg p-2 flex flex-wrap gap-1.5 bg-white">
+              {destinations
+                .filter((d) => {
+                  if (stopRegion !== 'all' && d.region !== stopRegion) return false;
+                  const q = stopQuery.trim().toLowerCase();
+                  if (!q) return true;
+                  return `${d.name} ${d.district ?? ''} ${d.region} ${d.category} ${d.tags.join(' ')}`
+                    .toLowerCase()
+                    .includes(q);
+                })
+                .map((d) => {
+                  const idx = destinationSlugs.indexOf(d.slug);
+                  const selected = idx !== -1;
+                  return (
+                    <button
+                      key={d.slug}
+                      type="button"
+                      onClick={() => toggleStop(d.slug)}
+                      className={`px-2.5 py-1.5 text-xs rounded-md border transition-colors whitespace-nowrap ${
+                        selected
+                          ? 'bg-red-700 text-white border-red-700 font-medium'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-400'
+                      }`}
+                    >
+                      {selected ? `${idx + 1}. ` : ''}
+                      {d.name.split('&')[0].trim()}
+                      {d.district ? ` (${d.district})` : ''}
+                    </button>
+                  );
+                })}
             </div>
           </div>
 

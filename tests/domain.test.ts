@@ -8,12 +8,31 @@ import {
   searchAndRankDestinations,
   SEED_BUSINESSES,
   SEED_DESTINATIONS,
+  toCloudinaryDestinationImageUrl,
 } from '../src/data/nepalData.ts';
 
-test('catalog contains 12 unique curated destinations inside Nepal bounds', () => {
-  assert.equal(SEED_DESTINATIONS.length, 12);
+test('catalog contains 115 unique curated destinations across all 7 provinces inside Nepal bounds', () => {
+  assert.ok(SEED_DESTINATIONS.length >= 100, `Expected 100+ destinations, got ${SEED_DESTINATIONS.length}`);
+  assert.equal(SEED_DESTINATIONS.length, 115);
+
   const slugs = new Set(SEED_DESTINATIONS.map((d) => d.slug));
-  assert.equal(slugs.size, 12);
+  assert.equal(slugs.size, SEED_DESTINATIONS.length);
+
+  const names = new Set(SEED_DESTINATIONS.map((d) => d.name.trim().toLowerCase()));
+  assert.equal(names.size, SEED_DESTINATIONS.length);
+
+  const provinces = new Set(SEED_DESTINATIONS.map((d) => d.province).filter(Boolean));
+  for (const requiredProvince of [
+    'Koshi Province',
+    'Madhesh Province',
+    'Bagmati Province',
+    'Gandaki Province',
+    'Lumbini Province',
+    'Karnali Province',
+    'Sudurpashchim Province',
+  ]) {
+    assert.ok(provinces.has(requiredProvince as never), `Missing province ${requiredProvince}`);
+  }
 
   for (const d of SEED_DESTINATIONS) {
     assert.ok(d.lat >= 26 && d.lat <= 31, `${d.slug} lat ${d.lat} out of Nepal bounds`);
@@ -22,7 +41,40 @@ test('catalog contains 12 unique curated destinations inside Nepal bounds', () =
     assert.ok(d.recommendedDays >= 1, `${d.slug} invalid recommendedDays`);
     assert.ok(d.bestMonths.length > 0, `${d.slug} missing bestMonths`);
     assert.ok(d.lastVerifiedAt.length >= 8, `${d.slug} missing lastVerifiedAt`);
+    assert.match(
+      d.imageUrl,
+      /^https:\/\/res\.cloudinary\.com\/lzwfpvjr\/image\/upload\/f_auto\/q_auto\/[a-z0-9]+\.png$/,
+      `${d.slug} imageUrl does not follow Cloudinary convention: ${d.imageUrl}`
+    );
+    assert.ok(d.budgetBreakdown?.budgetNprRange, `${d.slug} missing budgetBreakdown`);
+    assert.ok(d.accessInfo?.nearestHub, `${d.slug} missing accessInfo`);
+    assert.ok(d.practicalGuide?.requiredPermits, `${d.slug} missing practicalGuide`);
+    for (const near of d.nearbySlugs) {
+      assert.ok(slugs.has(near), `${d.slug} has broken nearbySlug "${near}"`);
+    }
   }
+
+  assert.equal(
+    toCloudinaryDestinationImageUrl('Pokhara & Phewa Lake'),
+    'https://res.cloudinary.com/lzwfpvjr/image/upload/f_auto/q_auto/pokharaandphewalake.png'
+  );
+  assert.equal(
+    toCloudinaryDestinationImageUrl('Gosaikunda Lake'),
+    'https://res.cloudinary.com/lzwfpvjr/image/upload/f_auto/q_auto/gosaikundalake.png'
+  );
+  assert.equal(
+    toCloudinaryDestinationImageUrl('Everest Base Camp'),
+    'https://res.cloudinary.com/lzwfpvjr/image/upload/f_auto/q_auto/everestbasecamp.png'
+  );
+  assert.equal(
+    toCloudinaryDestinationImageUrl('Rara Lake'),
+    'https://res.cloudinary.com/lzwfpvjr/image/upload/f_auto/q_auto/raralake.png'
+  );
+  assert.equal(
+    toCloudinaryDestinationImageUrl('Annapurna Base Camp'),
+    'https://res.cloudinary.com/lzwfpvjr/image/upload/f_auto/q_auto/annapurnabasecamp.png'
+  );
+
   assert.equal(INTEREST_OPTIONS.length, 20);
 });
 

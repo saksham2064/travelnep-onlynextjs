@@ -41,7 +41,7 @@ export interface ExploreViewProps {
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const PAGE_SIZE = 6;
+const PAGE_SIZE = 12;
 
 export const ExploreView: React.FC<ExploreViewProps> = ({
   initialQuery = '',
@@ -51,7 +51,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   initialMonth = 'all',
   initialMaxDays = 0,
 }) => {
-  const { destinations, profile, savedSlugs, toggleSaveDestination, navigate } = useApp();
+  const { destinations, reviews, profile, savedSlugs, toggleSaveDestination, navigate } = useApp();
   const { getAuthHeaders, handleAiBillingError, syncBillingMeta, isPro } = useWallet();
 
   const hasInitialFacet = Boolean(
@@ -129,6 +129,21 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       }),
     [destinations, query, region, category, budgetTier, climate, seasonMonth, maxDays, selectedInterests, sortBy, profile]
   );
+
+  const reviewStatsBySlug = useMemo(() => {
+    const acc = new Map<string, { sum: number; count: number }>();
+    for (const r of reviews) {
+      if (r.targetType === 'destination' && r.moderationStatus === 'approved') {
+        const prev = acc.get(r.targetId) ?? { sum: 0, count: 0 };
+        acc.set(r.targetId, { sum: prev.sum + r.rating, count: prev.count + 1 });
+      }
+    }
+    const out = new Map<string, { average: number; count: number }>();
+    for (const [slug, { sum, count }] of acc.entries()) {
+      out.set(slug, { average: sum / count, count });
+    }
+    return out;
+  }, [reviews]);
 
   const totalPages = Math.max(1, Math.ceil(ranked.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -615,6 +630,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                 key={d.slug}
                 destination={d}
                 saved={savedSlugs.includes(d.slug)}
+                reviewStats={reviewStatsBySlug.get(d.slug)}
                 matchReasons={matchReasons}
                 showMatchReasons
                 imagePriority={safePage === 1 && idx < 3}
@@ -625,24 +641,54 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           </div>
 
           {totalPages > 1 && (
-            <div className="flex items-center justify-between pt-4 border-t border-slate-200 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-200 text-xs">
               <span className="text-slate-600 font-mono-num">
                 Page {safePage} of {totalPages}
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   disabled={safePage <= 1}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="inline-flex items-center gap-1 px-3.5 py-2 bg-white border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 disabled:opacity-45 transition-colors"
+                  className="inline-flex items-center gap-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 disabled:opacity-45 transition-colors"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" /> Previous
                 </button>
+                {Array.from({ length: totalPages }, (_, i) => i + 1)
+                  .filter(
+                    (num) =>
+                      num === 1 ||
+                      num === totalPages ||
+                      Math.abs(num - safePage) <= 1
+                  )
+                  .map((num, idx, arr) => {
+                    const prev = arr[idx - 1];
+                    const showEllipsis = prev && num - prev > 1;
+                    return (
+                      <React.Fragment key={num}>
+                        {showEllipsis && (
+                          <span className="px-1.5 text-slate-400 font-mono-num">…</span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setPage(num)}
+                          aria-current={num === safePage ? 'page' : undefined}
+                          className={`min-w-[34px] px-2.5 py-2 rounded-lg font-mono-num border transition-colors ${
+                            num === safePage
+                              ? 'bg-slate-900 text-white border-slate-900 font-semibold'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          {num}
+                        </button>
+                      </React.Fragment>
+                    );
+                  })}
                 <button
                   type="button"
                   disabled={safePage >= totalPages}
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="inline-flex items-center gap-1 px-3.5 py-2 bg-white border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 disabled:opacity-45 transition-colors"
+                  className="inline-flex items-center gap-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 disabled:opacity-45 transition-colors"
                 >
                   Next <ChevronRight className="w-3.5 h-3.5" />
                 </button>

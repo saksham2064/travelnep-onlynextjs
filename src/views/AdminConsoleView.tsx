@@ -65,7 +65,7 @@ function emptyDestination(): Destination {
     travelRequirements: '',
     entryFeeNote: '',
     nearbySlugs: [],
-    rating: 4.5,
+    rating: 0,
     popularityScore: 78,
     featured: false,
     sourceName: 'Nepal Companion Editorial',
@@ -121,6 +121,8 @@ export const AdminConsoleView: React.FC = () => {
   const [savingDest, setSavingDest] = useState(false);
   const [confirmDeleteBizId, setConfirmDeleteBizId] = useState<string | null>(null);
   const [confirmDeleteDestSlug, setConfirmDeleteDestSlug] = useState<string | null>(null);
+  const [destSearch, setDestSearch] = useState('');
+  const [destRegionFilter, setDestRegionFilter] = useState('all');
 
   const liveBusinesses = useMemo(() => businesses.filter((b) => !b.isSeed), [businesses]);
   const pendingBusinesses = useMemo(
@@ -726,11 +728,34 @@ export const AdminConsoleView: React.FC = () => {
       {/* 6. Destinations */}
       {tab === 'destinations' && (
         <div className="space-y-6">
-          <div className="flex justify-end">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-1 flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={destSearch}
+                onChange={(e) => setDestSearch(e.target.value)}
+                placeholder={`Filter ${destinations.length} destinations by name, slug, or district…`}
+                className="flex-1 min-w-[220px] px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg"
+              />
+              <select
+                value={destRegionFilter}
+                onChange={(e) => setDestRegionFilter(e.target.value)}
+                className="px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg"
+              >
+                <option value="all">All provinces</option>
+                {Array.from(new Set(destinations.map((d) => d.region)))
+                  .sort()
+                  .map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+              </select>
+            </div>
             <button
               type="button"
               onClick={() => openDestEditor(emptyDestination())}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-red-700 hover:bg-red-800 rounded-lg"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-red-700 hover:bg-red-800 rounded-lg shrink-0 self-start sm:self-auto"
             >
               <Plus className="w-3.5 h-3.5" />
               New destination
@@ -1023,7 +1048,16 @@ export const AdminConsoleView: React.FC = () => {
           )}
 
           <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
-            {destinations.map((d) => {
+            {destinations
+              .filter((d) => {
+                if (destRegionFilter !== 'all' && d.region !== destRegionFilter) return false;
+                const q = destSearch.trim().toLowerCase();
+                if (!q) return true;
+                return `${d.name} ${d.slug} ${d.district ?? ''} ${d.region}`
+                  .toLowerCase()
+                  .includes(q);
+              })
+              .map((d) => {
               const inFirestore = fsDestinationSlugs.includes(d.slug);
               const isSeed = SEED_DESTINATIONS.some((sd) => sd.slug === d.slug);
               return (

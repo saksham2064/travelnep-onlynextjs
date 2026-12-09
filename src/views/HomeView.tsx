@@ -142,6 +142,7 @@ export const HomeView: React.FC = () => {
   const {
     destinations,
     businesses,
+    reviews,
     reports,
     profile,
     savedSlugs,
@@ -284,9 +285,24 @@ export const HomeView: React.FC = () => {
     return rankedAll.filter(({ destination }) => currentStyleDef.match(destination));
   }, [rankedAll, activeStyle, currentStyleDef]);
 
+  const reviewStatsBySlug = useMemo(() => {
+    const acc = new Map<string, { sum: number; count: number }>();
+    for (const r of reviews) {
+      if (r.targetType === 'destination' && r.moderationStatus === 'approved') {
+        const prev = acc.get(r.targetId) ?? { sum: 0, count: 0 };
+        acc.set(r.targetId, { sum: prev.sum + r.rating, count: prev.count + 1 });
+      }
+    }
+    const out = new Map<string, { average: number; count: number }>();
+    for (const [slug, { sum, count }] of acc.entries()) {
+      out.set(slug, { average: sum / count, count });
+    }
+    return out;
+  }, [reviews]);
+
   const featuredEntry = activeStyle === 'all' ? visibleDestinations[0] ?? null : null;
   const gridEntries =
-    activeStyle === 'all' ? visibleDestinations.slice(1, 7) : visibleDestinations;
+    activeStyle === 'all' ? visibleDestinations.slice(1, 7) : visibleDestinations.slice(0, 6);
 
   // Curated collections computed strictly from real destination records with unique covers
   const curatedCollections = useMemo(() => {
@@ -882,6 +898,7 @@ export const HomeView: React.FC = () => {
                   }
                   destination={featuredEntry.destination}
                   saved={savedSlugs.includes(featuredEntry.destination.slug)}
+                  reviewStats={reviewStatsBySlug.get(featuredEntry.destination.slug)}
                   matchReasons={featuredEntry.matchReasons}
                   showMatchReasons={Boolean(user && profile?.onboardingCompleted)}
                   onSelect={(slug) => navigate({ page: 'destination', slug })}
@@ -896,6 +913,7 @@ export const HomeView: React.FC = () => {
                       key={d.slug}
                       destination={d}
                       saved={savedSlugs.includes(d.slug)}
+                      reviewStats={reviewStatsBySlug.get(d.slug)}
                       matchReasons={matchReasons}
                       showMatchReasons={Boolean(user && profile?.onboardingCompleted)}
                       onSelect={(slug) => navigate({ page: 'destination', slug })}
@@ -905,7 +923,7 @@ export const HomeView: React.FC = () => {
                 </div>
               )}
 
-              {activeStyle === 'all' && visibleDestinations.length > 7 && (
+              {visibleDestinations.length > gridEntries.length + (featuredEntry ? 1 : 0) && (
                 <div className="pt-2 flex justify-center">
                   <button
                     type="button"
@@ -939,7 +957,7 @@ export const HomeView: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 mt-5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 mt-5">
               {regionSummaries.map((reg) => (
                 <button
                   key={reg.name}
