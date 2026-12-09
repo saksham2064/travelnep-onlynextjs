@@ -26,19 +26,39 @@ const hasProvisionedAppletConfig =
   Boolean(firebaseConfig?.apiKey) &&
   Boolean(firebaseConfig?.appId);
 
-const requiredConfig = hasProvisionedAppletConfig
+const hasCompleteFirebaseEnv =
+  Boolean(process.env.NEXT_PUBLIC_FIREBASE_API_KEY) &&
+  Boolean(process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN) &&
+  Boolean(process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID) &&
+  Boolean(process.env.NEXT_PUBLIC_FIREBASE_APP_ID);
+
+// Prefer the explicitly configured deployment Firebase project. AI Studio's
+// bundled applet config can point at a different project and cause auth-domain
+// authorization errors even when the Vercel hostname is authorized in the
+// intended Firebase project.
+const useFirebaseEnv = hasCompleteFirebaseEnv;
+const useAppletConfig = !useFirebaseEnv && hasProvisionedAppletConfig;
+
+const requiredConfig = useFirebaseEnv
   ? {
-      apiKey: firebaseConfig.apiKey,
-      authDomain: firebaseConfig.authDomain,
-      projectId: firebaseConfig.projectId,
-      appId: firebaseConfig.appId,
-    }
-  : {
       apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
       authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
       projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
       appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
-    };
+    }
+  : useAppletConfig
+    ? {
+        apiKey: firebaseConfig.apiKey,
+        authDomain: firebaseConfig.authDomain,
+        projectId: firebaseConfig.projectId,
+        appId: firebaseConfig.appId,
+      }
+    : {
+        apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
+        authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
+        projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
+        appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
+      };
 
 const missingEnv = Object.entries(requiredConfig)
   .filter(([, value]) => !value)
@@ -53,18 +73,18 @@ if (missingEnv.length > 0) {
 const config = {
   ...requiredConfig,
   storageBucket:
-    (hasProvisionedAppletConfig
+    (useAppletConfig
       ? firebaseConfig.storageBucket
       : process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET) || undefined,
   messagingSenderId:
-    (hasProvisionedAppletConfig
+    (useAppletConfig
       ? firebaseConfig.messagingSenderId
       : process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID) || undefined,
 };
 
 const app = getApps().length > 0 ? getApp() : initializeApp(config);
 
-const rawDatabaseId = hasProvisionedAppletConfig
+const rawDatabaseId = useAppletConfig
   ? firebaseConfig.firestoreDatabaseId
   : process.env.NEXT_PUBLIC_FIREBASE_DATABASE_ID;
 
