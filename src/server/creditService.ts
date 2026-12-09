@@ -685,7 +685,7 @@ export async function checkAiCreditGate(
         ok: false,
         status: 402,
         body: {
-          error: `This action needs ${options.cost} credit${options.cost === 1 ? '' : 's'}, and you have ${split.available} left. Upgrade to Pro or switch to free Local Ollama.`,
+          error: `This action needs ${options.cost} credit${options.cost === 1 ? '' : 's'}, and you have ${split.available} left. Upgrade to Pro for 2,500 monthly credits, or wait for your daily +10 bonus.`,
           code: 'INSUFFICIENT_CREDITS',
           required: options.cost,
           available: split.available,

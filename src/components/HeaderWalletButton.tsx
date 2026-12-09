@@ -209,7 +209,7 @@ export const HeaderWalletButton: React.FC = () => {
               </p>
               <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
                 Sign in with Google for <strong>50 free welcome credits</strong> plus{' '}
-                <strong>+10 daily login credits</strong>. Local Ollama chat is always 0 cr.
+                <strong>+10 daily login credits</strong>.
               </p>
               <div className="mt-3 space-y-2">
                 <button

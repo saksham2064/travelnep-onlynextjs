@@ -219,7 +219,7 @@ export const AccountView: React.FC = () => {
               AI Credits &amp; Subscription
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Free credits are always spent first. Local Ollama chat uses 0 credits.
+              Free credits are always spent first.
             </p>
           </div>
 

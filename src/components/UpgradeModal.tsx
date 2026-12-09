@@ -62,12 +62,12 @@ export const UpgradeModal: React.FC = () => {
     triggerTitle = 'Guest AI limit reached (3/3 used today)';
     triggerBody =
       upgradeModal.message ||
-      'Sign in with Google to receive 50 free welcome credits plus +10 daily login credits, or switch to Local Ollama (0 cr).';
+      'Sign in with Google to receive 50 free welcome credits plus +10 daily login credits to continue.';
   } else if (upgradeModal.reason === 'INSUFFICIENT_CREDITS') {
     triggerTitle = `Need ${upgradeModal.required ?? 1} credits (${upgradeModal.available ?? 0} available)`;
     triggerBody =
       upgradeModal.message ||
-      'Upgrade to Pro for 2,500 monthly credits, claim your daily +10 bonus when ready, or use free Local Ollama.';
+      'Upgrade to Pro for 2,500 monthly credits, or claim your daily +10 bonus when ready.';
   } else if (upgradeModal.reason === 'PRO_REQUIRED') {
     triggerTitle = `${upgradeModal.feature || 'This feature'} requires Pro`;
     triggerBody =
@@ -160,7 +160,7 @@ export const UpgradeModal: React.FC = () => {
                   </li>
                   <li className="flex items-start gap-2">
                     <Check className="w-3.5 h-3.5 text-teal-700 shrink-0 mt-0.5" />
-                    <span>Unlimited free Local Ollama chat (0 cr)</span>
+                    <span>Grounded Gemini AI assistant &amp; trip builder</span>
                   </li>
                   <li className="flex items-start gap-2">
                     <Check className="w-3.5 h-3.5 text-teal-700 shrink-0 mt-0.5" />
@@ -297,17 +297,12 @@ export const UpgradeModal: React.FC = () => {
             <p className="text-sm text-slate-500 text-center">Pro upgrades are not available yet.</p>
           )}
 
-          {/* Transparent 4-tile AI Action Credit Schedule */}
+          {/* Transparent 3-tile AI Action Credit Schedule */}
           <div>
             <p className="text-xs font-semibold text-slate-900 mb-2.5">
               AI Action Credit Schedule
             </p>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              <div className="border border-slate-200 rounded-lg p-3 bg-white">
-                <p className="font-mono-num text-sm font-semibold text-teal-700">0 cr</p>
-                <p className="text-xs font-medium text-slate-900 mt-0.5">Local Ollama</p>
-                <p className="text-[11px] text-slate-500 mt-0.5">Always free via your machine</p>
-              </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <div className="border border-slate-200 rounded-lg p-3 bg-white">
                 <p className="font-mono-num text-sm font-semibold text-slate-900">1 cr</p>
                 <p className="text-xs font-medium text-slate-900 mt-0.5">Standard AI</p>

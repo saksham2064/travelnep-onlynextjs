@@ -10,7 +10,7 @@ import {
   SEED_REPORTS,
 } from '../../../../../data/nepalData.ts';
 import { CREDIT_COSTS } from '../../../../../lib/billing.ts';
-import { buildAssistantSystemPrompt } from '../../../../../lib/ollamaStream.ts';
+import { buildAssistantSystemPrompt } from '../../../../../lib/assistantPrompt.ts';
 import {
   checkAiRateLimit,
   extractReferencedSlugs,
@@ -222,7 +222,6 @@ const ChatMessageSchema = z.object({
 
 const AssistantSchema = z.object({
   messages: z.array(ChatMessageSchema).min(1).max(24),
-  providerMode: z.enum(['auto', 'gemini', 'ollama']).default('auto'),
   priorityRouting: z.boolean().optional(),
   customPersonaNote: z.string().max(600).optional(),
   profile: z.record(z.string(), z.unknown()).optional(),
@@ -324,7 +323,6 @@ export async function POST(req: Request) {
     const credits = await gateRes.gate.commit();
     return NextResponse.json({
       reply: finalText,
-      providerUsed: 'gemini',
       modelUsed,
       toolsUsed,
       referencedSlugs: extractReferencedSlugs(finalText),

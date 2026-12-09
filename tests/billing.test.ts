@@ -5,6 +5,7 @@ import path from 'node:path';
 import {
   computeDailyClaim,
   computeFreeFirstDeduction,
+  CREDIT_COSTS,
   DAILY_CLAIM_COOLDOWN_MS,
   detectBillingRegion,
   FREE_BUCKET_CAP,
@@ -39,10 +40,11 @@ test('computeFreeFirstDeduction spends free credits before paid credits', () => 
   assert.equal(r3.nextFree, 1);
   assert.equal(r3.nextPaid, 2);
 
-  // 0-cost Local Ollama bypass
+  // 0-cost no-op deduction and Gemini-only credit schedule
   const r4 = computeFreeFirstDeduction(0, 0, 0);
   assert.equal(r4.ok, true);
   assert.equal(r4.cost, 0);
+  assert.equal('ollama' in CREDIT_COSTS, false);
 });
 
 test('computeDailyClaim enforces 24h cooldown and 100-credit free bucket cap', () => {

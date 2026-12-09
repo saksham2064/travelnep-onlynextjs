@@ -284,7 +284,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 <span>Nepal Companion</span>
               </Link>
               <p className="text-xs text-slate-600 leading-relaxed max-w-xs">
-                Honest Nepal travel discovery, transparent daily NPR budgeting, hybrid AI planning,
+                Honest Nepal travel discovery, transparent daily NPR budgeting, Gemini AI planning,
                 and offline-ready guides for low-connectivity trails.
               </p>
               <div className="pt-1">
