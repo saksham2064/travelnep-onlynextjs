@@ -5,11 +5,7 @@ import { searchAndRankDestinations, SEED_DESTINATIONS } from '../../../../../dat
 import { CREDIT_COSTS } from '../../../../../lib/billing.ts';
 import { checkAiRateLimit, parseJsonBody } from '../../../../../server/apiHelpers.ts';
 import { checkAiCreditGate } from '../../../../../server/creditService.ts';
-import {
-  formatGeminiError,
-  generateContentResilient,
-  isGeminiConfigured,
-} from '../../../../../server/geminiService.ts';
+import { generateContentResilient } from '../../../../../server/geminiService.ts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -64,16 +60,6 @@ export async function POST(req: Request) {
       explanations: [],
       credits: { deducted: 0 },
     });
-  }
-
-  if (!isGeminiConfigured()) {
-    return NextResponse.json(
-      {
-        error:
-          'Gemini AI is not configured on this server yet. Please set GEMINI_API_KEY to enable AI features.',
-      },
-      { status: 503 }
-    );
   }
 
   const catalogPayload = ranked.map((r) => ({
@@ -147,7 +133,7 @@ ${JSON.stringify(catalogPayload)}`,
       credits,
     });
   } catch (err) {
-    const formatted = formatGeminiError(err);
-    return NextResponse.json({ error: formatted.message }, { status: formatted.status });
+    const msg = err instanceof Error ? err.message : 'AI explanation failed.';
+    return NextResponse.json({ error: msg }, { status: 502 });
   }
 }

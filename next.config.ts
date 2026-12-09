@@ -10,8 +10,17 @@ function getAppUrlHostname(): string[] {
   }
 }
 
+const isAiStudioPreviewBuild =
+  !process.env.VERCEL &&
+  !process.env.VERCEL_ENV &&
+  (/^ais-(dev|pre)-/i.test((process.env.K_SERVICE || '').trim()) ||
+    /\/\/ais-(dev|pre)-[^/]+\.run\.app/i.test((process.env.APP_URL || '').trim()));
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  env: {
+    NEXT_PUBLIC_AISTUDIO_PREVIEW: isAiStudioPreviewBuild ? '1' : '',
+  },
   allowedDevOrigins: [
     ...getAppUrlHostname(),
     '**.run.app',

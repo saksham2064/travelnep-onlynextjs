@@ -7,6 +7,7 @@ import {
   getFirebaseProjectMeta,
   initializeWalletRest,
   readWalletRest,
+  resolveFirebaseProjectMeta,
   type VerifiedFirebaseUser,
 } from '../src/server/creditService.ts';
 
@@ -19,43 +20,67 @@ const TEST_USER: VerifiedFirebaseUser = {
   isBootstrapAdmin: false,
 };
 
+const ENV_KEYS = [
+  'NEXT_PUBLIC_FIREBASE_API_KEY',
+  'NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN',
+  'NEXT_PUBLIC_FIREBASE_PROJECT_ID',
+  'NEXT_PUBLIC_FIREBASE_APP_ID',
+  'NEXT_PUBLIC_FIREBASE_DATABASE_ID',
+  'NEXT_PUBLIC_AISTUDIO_PREVIEW',
+  'K_SERVICE',
+  'APP_URL',
+  'VERCEL',
+  'VERCEL_ENV',
+  'VERCEL_URL',
+] as const;
+
 function withFirebaseEnv(
-  vars: { projectId?: string; databaseId?: string },
+  vars: {
+    apiKey?: string;
+    authDomain?: string;
+    projectId?: string;
+    appId?: string;
+    databaseId?: string;
+    completeDefaults?: boolean;
+  },
   fn: () => void | Promise<void>
 ) {
-  const prevProject = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
-  const prevDb = process.env.NEXT_PUBLIC_FIREBASE_DATABASE_ID;
-  const prevUseEnv = process.env.FIREBASE_TEST_USE_ENV;
+  const prev: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
+  for (const k of ENV_KEYS) {
+    prev[k] = process.env[k];
+  }
 
   const restore = () => {
-    if (prevProject !== undefined) {
-      process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID = prevProject;
-    } else {
-      delete process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
-    }
-    if (prevDb !== undefined) {
-      process.env.NEXT_PUBLIC_FIREBASE_DATABASE_ID = prevDb;
-    } else {
-      delete process.env.NEXT_PUBLIC_FIREBASE_DATABASE_ID;
-    }
-    if (prevUseEnv !== undefined) {
-      process.env.FIREBASE_TEST_USE_ENV = prevUseEnv;
-    } else {
-      delete process.env.FIREBASE_TEST_USE_ENV;
+    for (const k of ENV_KEYS) {
+      if (prev[k] !== undefined) {
+        process.env[k] = prev[k];
+      } else {
+        delete process.env[k];
+      }
     }
     __resetCachedProjectMetaForTest();
   };
 
-  process.env.FIREBASE_TEST_USE_ENV = '1';
-  if (vars.projectId !== undefined) {
-    process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID = vars.projectId;
-  } else {
-    delete process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
-  }
-  if (vars.databaseId !== undefined) {
-    process.env.NEXT_PUBLIC_FIREBASE_DATABASE_ID = vars.databaseId;
-  } else {
-    delete process.env.NEXT_PUBLIC_FIREBASE_DATABASE_ID;
+  const apiKey = vars.apiKey ?? (vars.completeDefaults ? 'AIzaTestKey123' : undefined);
+  const authDomain =
+    vars.authDomain ?? (vars.completeDefaults ? 'custom-prod.firebaseapp.com' : undefined);
+  const appId = vars.appId ?? (vars.completeDefaults ? '1:123456:web:abcdef' : undefined);
+
+  const next: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {
+    NEXT_PUBLIC_FIREBASE_API_KEY: apiKey,
+    NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: authDomain,
+    NEXT_PUBLIC_FIREBASE_PROJECT_ID: vars.projectId,
+    NEXT_PUBLIC_FIREBASE_APP_ID: appId,
+    NEXT_PUBLIC_FIREBASE_DATABASE_ID: vars.databaseId,
+    VERCEL: '1',
+  };
+
+  for (const k of ENV_KEYS) {
+    if (next[k] !== undefined) {
+      process.env[k] = next[k];
+    } else {
+      delete process.env[k];
+    }
   }
   __resetCachedProjectMetaForTest();
 
@@ -71,76 +96,153 @@ function withFirebaseEnv(
   }
 }
 
-test('getFirebaseProjectMeta uses provisioned firebase-applet-config.json and rejects G- measurement IDs in env fallback', () => {
-  __resetCachedProjectMetaForTest();
-  const cfg = JSON.parse(
-    fs.readFileSync(path.resolve(process.cwd(), 'firebase-applet-config.json'), 'utf-8')
-  ) as { projectId: string; firestoreDatabaseId: string };
-  const provisioned = getFirebaseProjectMeta();
-  assert.equal(provisioned.projectId, cfg.projectId);
-  assert.equal(provisioned.databaseId, cfg.firestoreDatabaseId);
+test('resolveFirebaseProjectMeta prioritizes complete env vars atomically and falls back to applet config when incomplete', () => {
+  const appletCfg = {
+    apiKey: 'AIzaAppletKey',
+    authDomain: 'ai-studio-proj.firebaseapp.com',
+    projectId: 'ai-studio-proj',
+    appId: '1:999:web:applet',
+    firestoreDatabaseId: 'ai-studio-db',
+  };
 
-  withFirebaseEnv({ projectId: '  custom-production-project  ' }, () => {
-    const meta = getFirebaseProjectMeta();
-    assert.equal(meta.projectId, 'custom-production-project');
-    assert.equal(meta.databaseId, '(default)');
-  });
+  // 1. Complete env vars (e.g. Vercel) override firebase-applet-config.json completely
+  const prodMeta = resolveFirebaseProjectMeta(
+    {
+      NODE_ENV: 'production',
+      NEXT_PUBLIC_FIREBASE_API_KEY: 'AIzaProdKey',
+      NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: 'travelnep-prod.firebaseapp.com',
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: '  travelnep-prod  ',
+      NEXT_PUBLIC_FIREBASE_APP_ID: '1:777:web:prod',
+      NEXT_PUBLIC_FIREBASE_DATABASE_ID: '  custom-prod-db  ',
+    },
+    appletCfg
+  );
+  assert.equal(prodMeta.projectId, 'travelnep-prod');
+  assert.equal(prodMeta.databaseId, 'custom-prod-db');
 
+  // 2. Partial env vars (e.g. only projectId or missing appId) do NOT mix projects — fallback atomically to applet config
+  const partialMeta = resolveFirebaseProjectMeta(
+    {
+      NODE_ENV: 'development',
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: 'orphan-partial-project',
+    },
+    appletCfg
+  );
+  assert.equal(partialMeta.projectId, 'ai-studio-proj');
+  assert.equal(partialMeta.databaseId, 'ai-studio-db');
+
+  // 3. Google Analytics G-XXXXXX measurement IDs must be rejected in both env and applet config
+  const gaEnvMeta = resolveFirebaseProjectMeta(
+    {
+      NODE_ENV: 'production',
+      NEXT_PUBLIC_FIREBASE_API_KEY: 'k',
+      NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: 'd',
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: 'my-proj',
+      NEXT_PUBLIC_FIREBASE_APP_ID: 'a',
+      NEXT_PUBLIC_FIREBASE_DATABASE_ID: 'G-ABC123XYZ',
+    },
+    appletCfg
+  );
+  assert.equal(gaEnvMeta.databaseId, '(default)');
+
+  // 4. Placeholder or missing applet config with empty env stays empty
+  const emptyMeta = resolveFirebaseProjectMeta(
+    { NODE_ENV: 'production' },
+    { ...appletCfg, projectId: 'remixed-project-id' }
+  );
+  assert.equal(emptyMeta.projectId, '');
+  assert.equal(emptyMeta.databaseId, '(default)');
+
+  // 5. AI Studio preview runtime uses provisioned applet config even when unrelated container env secrets exist
+  const aiStudioMeta = resolveFirebaseProjectMeta(
+    {
+      NODE_ENV: 'development',
+      K_SERVICE: 'ais-dev-abc123',
+      APP_URL: 'https://ais-dev-abc123.asia-east1.run.app',
+      NEXT_PUBLIC_FIREBASE_API_KEY: 'AIzaSecretKey',
+      NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: 'other-proj.firebaseapp.com',
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: 'other-proj',
+      NEXT_PUBLIC_FIREBASE_APP_ID: '1:111:web:222',
+      NEXT_PUBLIC_FIREBASE_DATABASE_ID: 'G-5QNNM8HFY8',
+    },
+    appletCfg
+  );
+  assert.equal(aiStudioMeta.projectId, 'ai-studio-proj');
+  assert.equal(aiStudioMeta.databaseId, 'ai-studio-db');
+});
+
+test('getFirebaseProjectMeta uses complete env vars before firebase-applet-config.json and falls back when env vars are unset', () => {
+  withFirebaseEnv(
+    { projectId: '  custom-production-project  ', completeDefaults: true },
+    () => {
+      const meta = getFirebaseProjectMeta();
+      assert.equal(meta.projectId, 'custom-production-project');
+      assert.equal(meta.databaseId, '(default)');
+    }
+  );
+
+  // When deployment env vars are absent, getFirebaseProjectMeta falls back cleanly to firebase-applet-config.json if present
   withFirebaseEnv({}, () => {
+    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
     const meta = getFirebaseProjectMeta();
-    assert.equal(meta.projectId, '');
-    assert.equal(meta.databaseId, '(default)');
-  });
-
-  // Google Analytics G-XXXXXX measurement IDs must be rejected
-  withFirebaseEnv({ projectId: 'my-proj', databaseId: 'G-ABC123XYZ' }, () => {
-    const meta = getFirebaseProjectMeta();
-    assert.equal(meta.databaseId, '(default)');
-  });
-
-  // Valid custom databaseId is trimmed and preserved
-  withFirebaseEnv({ projectId: 'my-proj', databaseId: '  nepal-companion-db  ' }, () => {
-    const meta = getFirebaseProjectMeta();
-    assert.equal(meta.databaseId, 'nepal-companion-db');
+    if (fs.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as {
+        projectId?: string;
+      };
+      assert.equal(meta.projectId, parsed.projectId);
+    } else {
+      assert.equal(meta.projectId, '');
+    }
   });
 });
 
-test('client and server Firebase config share provisioned firebase-applet-config.json and pass firestoreDatabaseId', () => {
+test('client and server Firebase config prioritize complete NEXT_PUBLIC_FIREBASE_* env vars before applet fallback', () => {
   const clientSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/lib/firebase.ts'), 'utf-8');
-  const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/server/creditService.ts'), 'utf-8');
+  const serverSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/server/creditService.ts'),
+    'utf-8'
+  );
 
-  assert.match(clientSrc, /firebase-applet-config\.json/);
-  assert.match(clientSrc, /firestoreDatabaseId/);
-  assert.match(serverSrc, /firebase-applet-config\.json/);
-  assert.match(serverSrc, /firestoreDatabaseId/);
+  assert.match(clientSrc, /hasCompleteEnvConfig/);
+  assert.match(clientSrc, /NEXT_PUBLIC_FIREBASE_API_KEY/);
+  assert.match(clientSrc, /NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN/);
+  assert.match(clientSrc, /NEXT_PUBLIC_FIREBASE_PROJECT_ID/);
+  assert.match(clientSrc, /NEXT_PUBLIC_FIREBASE_APP_ID/);
+  assert.match(clientSrc, /NEXT_PUBLIC_FIREBASE_DATABASE_ID/);
+
+  assert.match(serverSrc, /resolveFirebaseProjectMeta/);
+  assert.match(serverSrc, /NEXT_PUBLIC_FIREBASE_API_KEY/);
+  assert.match(serverSrc, /NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN/);
+  assert.match(serverSrc, /NEXT_PUBLIC_FIREBASE_PROJECT_ID/);
+  assert.match(serverSrc, /NEXT_PUBLIC_FIREBASE_APP_ID/);
+  assert.match(serverSrc, /NEXT_PUBLIC_FIREBASE_DATABASE_ID/);
 });
 
 test('readWalletRest returns exists:false and zero credits on HTTP 404 (no imaginary credits)', async () => {
-  await withFirebaseEnv({ projectId: 'test-proj', databaseId: 'test-db' }, async () => {
-    let seenUrl = '';
-    const mockFetch: typeof fetch = async (input) => {
-      seenUrl = String(input);
-      return new Response('Not Found', { status: 404 });
-    };
+  await withFirebaseEnv(
+    { projectId: 'test-proj', databaseId: 'test-db', completeDefaults: true },
+    async () => {
+      let seenUrl = '';
+      const mockFetch: typeof fetch = async (input) => {
+        seenUrl = String(input);
+        return new Response('Not Found', { status: 404 });
+      };
 
-    const snap = await readWalletRest(TEST_USER, mockFetch);
-    assert.match(seenUrl, /projects\/test-proj\/databases\/test-db\/documents\/user_wallets\/uid_test_123$/);
-    assert.equal(snap.exists, false);
-    assert.equal(snap.free_credits_balance, 0);
-    assert.equal(snap.paid_credits_balance, 0);
-    assert.equal(snap.credits_balance, 0);
-  });
+      const snap = await readWalletRest(TEST_USER, mockFetch);
+      assert.match(
+        seenUrl,
+        /projects\/test-proj\/databases\/test-db\/documents\/user_wallets\/uid_test_123$/
+      );
+      assert.equal(snap.exists, false);
+      assert.equal(snap.free_credits_balance, 0);
+      assert.equal(snap.paid_credits_balance, 0);
+      assert.equal(snap.credits_balance, 0);
+    }
+  );
 });
 
-test('readWalletRest parses balances on HTTP 200 and throws on missing projectId or 403', async () => {
-  await withFirebaseEnv({}, async () => {
-    await assert.rejects(
-      () => readWalletRest(TEST_USER, async () => new Response('', { status: 200 })),
-      /NEXT_PUBLIC_FIREBASE_PROJECT_ID/
-    );
-  });
-
-  await withFirebaseEnv({ projectId: 'test-proj' }, async () => {
+test('readWalletRest parses balances on HTTP 200 and throws on 403', async () => {
+  await withFirebaseEnv({ projectId: 'test-proj', completeDefaults: true }, async () => {
     const okFetch: typeof fetch = async () =>
       new Response(
         JSON.stringify({
@@ -183,7 +285,7 @@ test('initializeWalletRest accepts only HTTP 200 or 409 and rejects 400/403/500/
       { status: 200 }
     );
 
-  await withFirebaseEnv({ projectId: 'test-proj' }, async () => {
+  await withFirebaseEnv({ projectId: 'test-proj', completeDefaults: true }, async () => {
     // 200 OK succeeds and reads back real wallet
     let calls = 0;
     const snap200 = await initializeWalletRest(TEST_USER, 'USD', async () => {

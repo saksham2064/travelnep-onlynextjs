@@ -11,7 +11,7 @@ const PAYMENT_QR_URL = process.env.NEXT_PUBLIC_SAMPLE_QR_IMAGE_URL;
 const PAYMENT_QR_CONFIGURED = Boolean(PAYMENT_QR_URL);
 
 export const UpgradeModal: React.FC = () => {
-  const { user, signInWithGoogle } = useApp();
+  const { user, authBusy, signInWithGoogle, signUpWithGoogle } = useApp();
   const {
     upgradeModal,
     closeUpgradeModal,
@@ -62,12 +62,12 @@ export const UpgradeModal: React.FC = () => {
     triggerTitle = 'Guest AI limit reached (3/3 used today)';
     triggerBody =
       upgradeModal.message ||
-      'Sign in with Google to receive 50 free welcome credits plus +10 daily login credits.';
+      'Sign in with Google to receive 50 free welcome credits plus +10 daily login credits, or switch to Local Ollama (0 cr).';
   } else if (upgradeModal.reason === 'INSUFFICIENT_CREDITS') {
     triggerTitle = `Need ${upgradeModal.required ?? 1} credits (${upgradeModal.available ?? 0} available)`;
     triggerBody =
       upgradeModal.message ||
-      'Upgrade to Pro for 2,500 monthly credits or claim your daily +10 bonus when ready.';
+      'Upgrade to Pro for 2,500 monthly credits, claim your daily +10 bonus when ready, or use free Local Ollama.';
   } else if (upgradeModal.reason === 'PRO_REQUIRED') {
     triggerTitle = `${upgradeModal.feature || 'This feature'} requires Pro`;
     triggerBody =
@@ -160,7 +160,7 @@ export const UpgradeModal: React.FC = () => {
                   </li>
                   <li className="flex items-start gap-2">
                     <Check className="w-3.5 h-3.5 text-teal-700 shrink-0 mt-0.5" />
-                    <span>3 free guest AI tries every 24 hours before sign-in</span>
+                    <span>Unlimited free Local Ollama chat (0 cr)</span>
                   </li>
                   <li className="flex items-start gap-2">
                     <Check className="w-3.5 h-3.5 text-teal-700 shrink-0 mt-0.5" />
@@ -169,16 +169,30 @@ export const UpgradeModal: React.FC = () => {
                 </ul>
               </div>
               {!user && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    closeUpgradeModal();
-                    void signInWithGoogle();
-                  }}
-                  className="mt-5 w-full py-2 px-4 text-xs font-medium text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors"
-                >
-                  Sign in with Google (+50 cr)
-                </button>
+                <div className="mt-5 space-y-2">
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={() => {
+                      closeUpgradeModal();
+                      void signInWithGoogle({ intent: 'signin' });
+                    }}
+                    className="w-full py-2 px-4 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                  >
+                    {authBusy ? 'Connecting to Google…' : 'Sign in with Google (+50 cr)'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={() => {
+                      closeUpgradeModal();
+                      void signUpWithGoogle();
+                    }}
+                    className="w-full py-2 px-4 text-xs font-medium text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                  >
+                    Sign up with Google
+                  </button>
+                </div>
               )}
             </div>
 
@@ -283,12 +297,17 @@ export const UpgradeModal: React.FC = () => {
             <p className="text-sm text-slate-500 text-center">Pro upgrades are not available yet.</p>
           )}
 
-          {/* Transparent 3-tile AI Action Credit Schedule */}
+          {/* Transparent 4-tile AI Action Credit Schedule */}
           <div>
             <p className="text-xs font-semibold text-slate-900 mb-2.5">
               AI Action Credit Schedule
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="border border-slate-200 rounded-lg p-3 bg-white">
+                <p className="font-mono-num text-sm font-semibold text-teal-700">0 cr</p>
+                <p className="text-xs font-medium text-slate-900 mt-0.5">Local Ollama</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Always free via your machine</p>
+              </div>
               <div className="border border-slate-200 rounded-lg p-3 bg-white">
                 <p className="font-mono-num text-sm font-semibold text-slate-900">1 cr</p>
                 <p className="text-xs font-medium text-slate-900 mt-0.5">Standard AI</p>

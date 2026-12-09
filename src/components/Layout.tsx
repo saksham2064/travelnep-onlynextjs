@@ -39,7 +39,17 @@ const BrandMark: React.FC<{ className?: string }> = ({ className = 'w-6 h-6' }) 
 );
 
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { route, navigate, user, isAdmin, signInWithGoogle, toast, clearToast } = useApp();
+  const {
+    route,
+    navigate,
+    user,
+    authBusy,
+    isAdmin,
+    signInWithGoogle,
+    signUpWithGoogle,
+    toast,
+    clearToast,
+  } = useApp();
   const {
     creditNoticeBanner,
     dismissCreditNoticeBanner,
@@ -117,13 +127,24 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 <span className="truncate">{user.displayName?.split(' ')[0] || 'Account'}</span>
               </button>
             ) : (
-              <button
-                type="button"
-                onClick={() => void signInWithGoogle()}
-                className="hidden sm:inline-flex items-center px-3.5 py-1.5 min-h-[36px] text-xs font-medium text-white bg-red-700 hover:bg-red-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
-              >
-                Sign in
-              </button>
+              <div className="hidden sm:inline-flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => void signInWithGoogle({ intent: 'signin' })}
+                  className="inline-flex items-center px-3 py-1.5 min-h-[36px] text-xs font-medium text-slate-700 hover:text-slate-900 border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {authBusy ? 'Signing in…' : 'Sign in'}
+                </button>
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => void signUpWithGoogle()}
+                  className="inline-flex items-center px-3.5 py-1.5 min-h-[36px] text-xs font-medium text-white bg-red-700 hover:bg-red-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Sign up
+                </button>
+              </div>
             )}
 
             <button
@@ -187,13 +208,40 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 Admin Console
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => (user ? go({ page: 'account' }) : void signInWithGoogle())}
-              className="w-full text-left px-3.5 py-2.5 text-sm font-medium text-red-700 hover:bg-red-50 rounded-lg transition-colors"
-            >
-              {user ? 'Account & Preferences' : 'Sign in with Google'}
-            </button>
+            {user ? (
+              <button
+                type="button"
+                onClick={() => go({ page: 'account' })}
+                className="w-full text-left px-3.5 py-2.5 text-sm font-medium text-red-700 hover:bg-red-50 rounded-lg transition-colors"
+              >
+                Account &amp; Preferences
+              </button>
+            ) : (
+              <div className="space-y-1.5 pt-1">
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => {
+                    setMobileOpen(false);
+                    void signInWithGoogle({ intent: 'signin' });
+                  }}
+                  className="w-full text-left px-3.5 py-2.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-60 rounded-lg transition-colors"
+                >
+                  {authBusy ? 'Connecting to Google…' : 'Sign in with Google'}
+                </button>
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => {
+                    setMobileOpen(false);
+                    void signUpWithGoogle();
+                  }}
+                  className="w-full text-left px-3.5 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 rounded-lg transition-colors"
+                >
+                  Sign up with Google
+                </button>
+              </div>
+            )}
           </nav>
         </div>
       )}

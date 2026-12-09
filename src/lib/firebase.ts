@@ -1,5 +1,10 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  getAuth,
+  GoogleAuthProvider,
+  setPersistence,
+} from 'firebase/auth';
 import {
   doc,
   getDocFromServer,
@@ -8,8 +13,7 @@ import {
   Timestamp,
   type Firestore,
 } from 'firebase/firestore';
-
-import firebaseConfig from '../../firebase-applet-config.json';
+import appletFirebaseConfig from '../../firebase-applet-config.json';
 
 function isValidFirestoreDatabaseId(id: string | undefined): id is string {
   if (!id) return false;
@@ -20,45 +24,47 @@ function isValidFirestoreDatabaseId(id: string | undefined): id is string {
   return true;
 }
 
+// Read each NEXT_PUBLIC_FIREBASE_* property statically so Next.js/Turbopack inlines them in client bundles.
+const envApiKey = (process.env.NEXT_PUBLIC_FIREBASE_API_KEY || '').trim();
+const envAuthDomain = (process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || '').trim();
+const envProjectId = (process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || '').trim();
+const envAppId = (process.env.NEXT_PUBLIC_FIREBASE_APP_ID || '').trim();
+const envStorageBucket = (process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || '').trim();
+const envMessagingSenderId = (process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || '').trim();
+const envDatabaseId = (process.env.NEXT_PUBLIC_FIREBASE_DATABASE_ID || '').trim();
+
+const hasCompleteEnvConfig = Boolean(envApiKey && envAuthDomain && envProjectId && envAppId);
+
 const hasProvisionedAppletConfig =
-  Boolean(firebaseConfig?.projectId) &&
-  firebaseConfig.projectId !== 'remixed-project-id' &&
-  Boolean(firebaseConfig?.apiKey) &&
-  Boolean(firebaseConfig?.appId);
+  Boolean(appletFirebaseConfig?.projectId) &&
+  appletFirebaseConfig.projectId !== 'remixed-project-id' &&
+  Boolean(appletFirebaseConfig?.apiKey) &&
+  Boolean(appletFirebaseConfig?.authDomain) &&
+  Boolean(appletFirebaseConfig?.appId);
 
-const hasCompleteFirebaseEnv =
-  Boolean(process.env.NEXT_PUBLIC_FIREBASE_API_KEY) &&
-  Boolean(process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN) &&
-  Boolean(process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID) &&
-  Boolean(process.env.NEXT_PUBLIC_FIREBASE_APP_ID);
+const isAiStudioPreview =
+  process.env.NEXT_PUBLIC_AISTUDIO_PREVIEW === '1' ||
+  (typeof window !== 'undefined' && /^ais-(dev|pre)-.+\.run\.app$/i.test(window.location.hostname));
 
-// Prefer the explicitly configured deployment Firebase project. AI Studio's
-// bundled applet config can point at a different project and cause auth-domain
-// authorization errors even when the Vercel hostname is authorized in the
-// intended Firebase project.
-const useFirebaseEnv = hasCompleteFirebaseEnv;
-const useAppletConfig = !useFirebaseEnv && hasProvisionedAppletConfig;
+// On AI Studio preview (*.run.app), prefer the provisioned applet database (firebase-applet-config.json).
+// On Vercel and all other deployments, prioritize complete NEXT_PUBLIC_FIREBASE_* env vars atomically.
+const useEnvConfig = isAiStudioPreview && hasProvisionedAppletConfig
+  ? false
+  : hasCompleteEnvConfig || !hasProvisionedAppletConfig;
 
-const requiredConfig = useFirebaseEnv
+const requiredConfig = useEnvConfig
   ? {
-      apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
-      authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
-      projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
-      appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
+      apiKey: envApiKey,
+      authDomain: envAuthDomain,
+      projectId: envProjectId,
+      appId: envAppId,
     }
-  : useAppletConfig
-    ? {
-        apiKey: firebaseConfig.apiKey,
-        authDomain: firebaseConfig.authDomain,
-        projectId: firebaseConfig.projectId,
-        appId: firebaseConfig.appId,
-      }
-    : {
-        apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
-        authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
-        projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
-        appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
-      };
+  : {
+      apiKey: appletFirebaseConfig.apiKey.trim(),
+      authDomain: appletFirebaseConfig.authDomain.trim(),
+      projectId: appletFirebaseConfig.projectId.trim(),
+      appId: appletFirebaseConfig.appId.trim(),
+    };
 
 const missingEnv = Object.entries(requiredConfig)
   .filter(([, value]) => !value)
@@ -66,28 +72,22 @@ const missingEnv = Object.entries(requiredConfig)
 
 if (missingEnv.length > 0) {
   throw new Error(
-    `Missing Firebase configuration fields: ${missingEnv.join(', ')}. Configure firebase-applet-config.json or NEXT_PUBLIC_FIREBASE_* variables.`
+    `Missing Firebase environment variables: ${missingEnv.join(', ')}. Configure them in your deployment environment.`
   );
 }
 
 const config = {
   ...requiredConfig,
   storageBucket:
-    (useAppletConfig
-      ? firebaseConfig.storageBucket
-      : process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET) || undefined,
+    (useEnvConfig ? envStorageBucket : appletFirebaseConfig.storageBucket?.trim()) || undefined,
   messagingSenderId:
-    (useAppletConfig
-      ? firebaseConfig.messagingSenderId
-      : process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID) || undefined,
+    (useEnvConfig ? envMessagingSenderId : appletFirebaseConfig.messagingSenderId?.trim()) ||
+    undefined,
 };
 
 const app = getApps().length > 0 ? getApp() : initializeApp(config);
 
-const rawDatabaseId = useAppletConfig
-  ? firebaseConfig.firestoreDatabaseId
-  : process.env.NEXT_PUBLIC_FIREBASE_DATABASE_ID;
-
+const rawDatabaseId = useEnvConfig ? envDatabaseId : appletFirebaseConfig.firestoreDatabaseId;
 const databaseId = isValidFirestoreDatabaseId(rawDatabaseId) ? rawDatabaseId.trim() : '(default)';
 
 function createFirestoreInstance(): Firestore {
@@ -104,8 +104,18 @@ function createFirestoreInstance(): Firestore {
 
 export const db = createFirestoreInstance();
 export const auth = getAuth(app);
+if (typeof window !== 'undefined') {
+  void setPersistence(auth, browserLocalPersistence).catch(() => {});
+}
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+export const FIREBASE_RUNTIME_INFO = {
+  source: useEnvConfig ? 'env' : 'applet-config',
+  projectId: requiredConfig.projectId,
+  authDomain: requiredConfig.authDomain,
+  databaseId,
+} as const;
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'sakshampaudel58@gmail.com';
 

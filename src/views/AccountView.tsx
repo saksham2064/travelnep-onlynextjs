@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   ArrowRight,
   BookmarkX,
@@ -12,16 +13,20 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext.tsx';
 import { useWallet } from '../context/WalletContext.tsx';
+import { sanitizeReturnPath } from '../lib/authHelpers.ts';
 import { FREE_BUCKET_CAP, formatCooldown, PRICING_TABLE } from '../lib/billing.ts';
 import { OnboardingPanel } from '../components/OnboardingPanel.tsx';
 import { SafeImage } from '../components/SafeImage.tsx';
 
 export const AccountView: React.FC = () => {
+  const searchParams = useSearchParams();
   const {
     user,
+    authBusy,
     isAdmin,
     profile,
     signInWithGoogle,
+    signUpWithGoogle,
     signOutUser,
     saveUserProfile,
     deleteAccountData,
@@ -58,26 +63,48 @@ export const AccountView: React.FC = () => {
     [upgradeRequests]
   );
 
+  const rawRedirect = searchParams?.get('redirect');
+  const redirectTarget = rawRedirect ? sanitizeReturnPath(rawRedirect) : undefined;
+
   if (!user) {
     return (
-      <div className="max-w-lg mx-auto px-4 py-20 text-center space-y-5">
-        <div className="w-12 h-12 rounded-xl bg-white border border-slate-200 mx-auto flex items-center justify-center text-slate-700">
-          <UserIcon className="w-6 h-6" />
+      <div className="max-w-lg mx-auto px-4 py-16 space-y-6">
+        <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 text-center space-y-5 shadow-xs">
+          <div className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-200 mx-auto flex items-center justify-center text-slate-700">
+            <UserIcon className="w-6 h-6" />
+          </div>
+          <div className="space-y-2">
+            <h1 className="font-display text-2xl font-bold text-slate-900">
+              Sign in or create your account
+            </h1>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Use Google to sign in to an existing Nepal Companion account or register a new
+              traveler profile. New accounts start with 50 welcome AI credits plus +10 daily login
+              bonus credits.
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 pt-1">
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={() => void signInWithGoogle({ intent: 'signin', redirectPath: redirectTarget })}
+              className="inline-flex items-center justify-center px-5 py-2.5 text-sm font-medium text-white bg-red-700 hover:bg-red-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+            >
+              {authBusy ? 'Connecting to Google…' : 'Continue with Google'}
+            </button>
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={() => void signUpWithGoogle({ redirectPath: redirectTarget })}
+              className="inline-flex items-center justify-center px-5 py-2.5 text-sm font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+            >
+              {authBusy ? 'Please wait…' : 'Sign Up with Google'}
+            </button>
+          </div>
+          <p className="text-[11px] text-slate-500 leading-relaxed">
+            Existing travelers keep all saved trips, bookmarks, credits, and partner roles automatically.
+          </p>
         </div>
-        <h1 className="font-display text-2xl font-bold text-slate-900">
-          Sign in to Nepal Companion
-        </h1>
-        <p className="text-sm text-slate-600 leading-relaxed">
-          Receive 50 welcome AI credits plus +10 daily login bonus credits, sync saved itineraries
-          and bookmarks across devices, and manage business listings.
-        </p>
-        <button
-          type="button"
-          onClick={() => void signInWithGoogle()}
-          className="inline-flex items-center px-5 py-2.5 text-sm font-medium text-white bg-red-700 hover:bg-red-800 rounded-lg transition-colors"
-        >
-          Continue with Google
-        </button>
       </div>
     );
   }
@@ -192,7 +219,7 @@ export const AccountView: React.FC = () => {
               AI Credits &amp; Subscription
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Free credits are always spent first across Gemini AI chat, recommendations, and trip planning.
+              Free credits are always spent first. Local Ollama chat uses 0 credits.
             </p>
           </div>
 

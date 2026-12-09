@@ -7,7 +7,7 @@ import { useApp } from '../context/AppContext.tsx';
 import { useWallet } from '../context/WalletContext.tsx';
 
 export const HeaderWalletButton: React.FC = () => {
-  const { user, signInWithGoogle } = useApp();
+  const { user, authBusy, signInWithGoogle, signUpWithGoogle } = useApp();
   const {
     wallet,
     walletLoading,
@@ -209,18 +209,32 @@ export const HeaderWalletButton: React.FC = () => {
               </p>
               <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
                 Sign in with Google for <strong>50 free welcome credits</strong> plus{' '}
-                <strong>+10 daily login credits</strong> across Gemini AI tools.
+                <strong>+10 daily login credits</strong>. Local Ollama chat is always 0 cr.
               </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  void signInWithGoogle();
-                }}
-                className="mt-3 w-full py-2 px-3 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors"
-              >
-                Sign in with Google (+50 cr)
-              </button>
+              <div className="mt-3 space-y-2">
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => {
+                    setOpen(false);
+                    void signInWithGoogle({ intent: 'signin' });
+                  }}
+                  className="w-full py-2 px-3 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                >
+                  {authBusy ? 'Connecting to Google…' : 'Sign in with Google (+50 cr)'}
+                </button>
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => {
+                    setOpen(false);
+                    void signUpWithGoogle();
+                  }}
+                  className="w-full py-1.5 px-3 text-xs font-medium text-slate-700 hover:text-slate-900 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                >
+                  New here? Sign up with Google
+                </button>
+              </div>
             </div>
           )}
 

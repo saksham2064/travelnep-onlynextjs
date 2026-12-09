@@ -25,35 +25,87 @@ function normalizeDatabaseId(rawDbId: string | undefined): string {
   return trimmed && !/^G-[A-Z0-9]+$/i.test(trimmed) ? trimmed : '(default)';
 }
 
+export function isAiStudioRuntime(env: NodeJS.ProcessEnv): boolean {
+  if (env.VERCEL || env.VERCEL_ENV || env.VERCEL_URL) return false;
+  if (env.NEXT_PUBLIC_AISTUDIO_PREVIEW === '1') return true;
+  return (
+    /^ais-(dev|pre)-/i.test((env.K_SERVICE || '').trim()) ||
+    /\/\/ais-(dev|pre)-[^/]+\.run\.app/i.test((env.APP_URL || '').trim())
+  );
+}
+
+export function resolveFirebaseProjectMeta(
+  env: NodeJS.ProcessEnv,
+  appletConfig?: {
+    projectId?: string;
+    apiKey?: string;
+    authDomain?: string;
+    appId?: string;
+    firestoreDatabaseId?: string;
+  } | null
+): FirebaseProjectMeta {
+  const jsonProjectId = (appletConfig?.projectId || '').trim();
+  const hasValidAppletConfig = Boolean(
+    jsonProjectId &&
+      jsonProjectId !== 'remixed-project-id' &&
+      appletConfig?.apiKey &&
+      appletConfig?.authDomain &&
+      appletConfig?.appId
+  );
+
+  if (isAiStudioRuntime(env) && hasValidAppletConfig) {
+    return {
+      projectId: jsonProjectId,
+      databaseId: normalizeDatabaseId(appletConfig?.firestoreDatabaseId),
+    };
+  }
+
+  const envApiKey = (env.NEXT_PUBLIC_FIREBASE_API_KEY || '').trim();
+  const envAuthDomain = (env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || '').trim();
+  const envProjectId = (env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || '').trim();
+  const envAppId = (env.NEXT_PUBLIC_FIREBASE_APP_ID || '').trim();
+
+  if (envApiKey && envAuthDomain && envProjectId && envAppId) {
+    return {
+      projectId: envProjectId,
+      databaseId: normalizeDatabaseId(env.NEXT_PUBLIC_FIREBASE_DATABASE_ID),
+    };
+  }
+
+  if (hasValidAppletConfig) {
+    return {
+      projectId: jsonProjectId,
+      databaseId: normalizeDatabaseId(appletConfig?.firestoreDatabaseId),
+    };
+  }
+
+  return {
+    projectId: envProjectId,
+    databaseId: normalizeDatabaseId(env.NEXT_PUBLIC_FIREBASE_DATABASE_ID),
+  };
+}
+
 export function getFirebaseProjectMeta(): FirebaseProjectMeta {
   if (cachedProjectMeta) return cachedProjectMeta;
 
-  if (process.env.FIREBASE_TEST_USE_ENV !== '1') {
-    try {
-      const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-      if (fs.existsSync(cfgPath)) {
-        const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as {
-          projectId?: string;
-          firestoreDatabaseId?: string;
-        };
-        const jsonProjectId = (parsed.projectId || '').trim();
-        if (jsonProjectId && jsonProjectId !== 'remixed-project-id') {
-          cachedProjectMeta = {
-            projectId: jsonProjectId,
-            databaseId: normalizeDatabaseId(parsed.firestoreDatabaseId),
-          };
-          return cachedProjectMeta;
-        }
-      }
-    } catch {
-      // Fall back to environment variables if applet config cannot be read
+  let appletConfig: {
+    projectId?: string;
+    apiKey?: string;
+    authDomain?: string;
+    appId?: string;
+    firestoreDatabaseId?: string;
+  } | null = null;
+
+  try {
+    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      appletConfig = JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as typeof appletConfig;
     }
+  } catch {
+    appletConfig = null;
   }
 
-  const projectId = (process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || '').trim();
-  const databaseId = normalizeDatabaseId(process.env.NEXT_PUBLIC_FIREBASE_DATABASE_ID);
-
-  cachedProjectMeta = { projectId, databaseId };
+  cachedProjectMeta = resolveFirebaseProjectMeta(process.env, appletConfig);
   return cachedProjectMeta;
 }
 
@@ -633,7 +685,7 @@ export async function checkAiCreditGate(
         ok: false,
         status: 402,
         body: {
-          error: `This action needs ${options.cost} credit${options.cost === 1 ? '' : 's'}, and you have ${split.available} left. Claim your daily +10 bonus or upgrade to Pro.`,
+          error: `This action needs ${options.cost} credit${options.cost === 1 ? '' : 's'}, and you have ${split.available} left. Upgrade to Pro or switch to free Local Ollama.`,
           code: 'INSUFFICIENT_CREDITS',
           required: options.cost,
           available: split.available,

@@ -185,10 +185,11 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [profile?.visitorType, profile?.country]);
 
   const uid = user?.uid ?? null;
+  const isVerifiedSignedIn = Boolean(user?.emailVerified);
 
   // Real-time wallet, upgrade requests, and Pro custom prompts
   useEffect(() => {
-    if (!authReady || !uid) {
+    if (!authReady || !uid || !isVerifiedSignedIn) {
       setWallet(null);
       setWalletLoading(false);
       setUpgradeRequests([]);
@@ -260,11 +261,11 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       unsubReqs();
       unsubPrompts();
     };
-  }, [authReady, uid]);
+  }, [authReady, uid, isVerifiedSignedIn]);
 
   // Admin listener for all Pro upgrade requests
   useEffect(() => {
-    if (!authReady || !uid || !isAdmin) {
+    if (!authReady || !uid || !isVerifiedSignedIn || !isAdmin) {
       setAdminUpgradeRequests([]);
       return;
     }
@@ -281,7 +282,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     );
     return unsub;
-  }, [authReady, uid, isAdmin]);
+  }, [authReady, uid, isVerifiedSignedIn, isAdmin]);
 
   const performWalletInit = useCallback(
     async (isManual = false): Promise<boolean> => {

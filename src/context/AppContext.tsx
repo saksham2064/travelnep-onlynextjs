@@ -1,10 +1,22 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
+  browserLocalPersistence,
+  getRedirectResult,
   onAuthStateChanged,
+  setPersistence,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -28,6 +40,15 @@ import {
   SEED_REPORTS,
   SEED_REVIEWS,
 } from '../data/nepalData.ts';
+import {
+  classifyFirebaseAuthError,
+  clearPendingAuthRedirect,
+  isEmbeddedIframe,
+  peekPendingAuthRedirect,
+  sanitizeReturnPath,
+  savePendingAuthRedirect,
+  type GoogleAuthIntent,
+} from '../lib/authHelpers.ts';
 import {
   auth,
   BOOTSTRAP_ADMIN_EMAIL,
@@ -158,14 +179,21 @@ export interface ToastNotice {
   message: string;
 }
 
+interface GoogleAuthOptions {
+  intent?: GoogleAuthIntent;
+  redirectPath?: string;
+}
+
 interface AppContextValue {
   route: AppRoute;
   navigate: (next: AppRoute) => void;
   user: User | null;
   authReady: boolean;
+  authBusy: boolean;
   isAdmin: boolean;
   profile: UserProfile | null;
-  signInWithGoogle: () => Promise<void>;
+  signInWithGoogle: (options?: GoogleAuthOptions) => Promise<void>;
+  signUpWithGoogle: (options?: { redirectPath?: string }) => Promise<void>;
   signOutUser: () => Promise<void>;
   saveUserProfile: (patch: Partial<UserProfile>) => Promise<void>;
   deleteAccountData: () => Promise<void>;
@@ -286,8 +314,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
   const [adminDocExists, setAdminDocExists] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+
+  const authBusyRef = useRef(false);
+  const profileEnsurePromiseRef = useRef<{
+    uid: string;
+    promise: Promise<{ isNewUser: boolean }>;
+  } | null>(null);
+  const redirectCheckedRef = useRef(false);
 
   const [fsDestinations, setFsDestinations] = useState<Destination[]>([]);
   const [fsPublicBusinesses, setFsPublicBusinesses] = useState<Business[]>([]);
@@ -364,10 +400,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const isAdmin = isBootstrapAdmin || adminDocExists;
 
   const uid = user?.uid ?? null;
+  const isVerifiedSignedIn = Boolean(user?.emailVerified);
 
   // Admin registry check
   useEffect(() => {
-    if (!authReady || !uid) return;
+    if (!authReady || !uid || !isVerifiedSignedIn) return;
     let active = true;
     void (async () => {
       try {
@@ -380,7 +417,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       active = false;
     };
-  }, [authReady, uid]);
+  }, [authReady, uid, isVerifiedSignedIn]);
 
   // Public catalog reads (bounded one-time reads / verified public streams)
   useEffect(() => {
@@ -440,7 +477,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Authenticated private user streams
   useEffect(() => {
-    if (!authReady || !uid) return;
+    if (!authReady || !uid || !isVerifiedSignedIn) return;
 
     const unsubProfile = onSnapshot(
       doc(db, 'users', uid),
@@ -492,11 +529,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubSaved();
       unsubOwnedBiz();
     };
-  }, [authReady, uid]);
+  }, [authReady, uid, isVerifiedSignedIn]);
 
   // Admin-only full streams
   useEffect(() => {
-    if (!authReady || !uid || !isAdmin) {
+    if (!authReady || !uid || !isVerifiedSignedIn || !isAdmin) {
       setFsAllBusinesses([]);
       setAuditLogs([]);
       return;
@@ -598,45 +635,160 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [savedRecords]
   );
 
-  // Auto-bootstrap profile doc outside onSnapshot if new verified user signs in
+  const ensureUserProfileDoc = useCallback(
+    async (signedInUser: User): Promise<{ isNewUser: boolean }> => {
+      if (!signedInUser.emailVerified) {
+        return { isNewUser: false };
+      }
+      if (profileEnsurePromiseRef.current?.uid === signedInUser.uid) {
+        return profileEnsurePromiseRef.current.promise;
+      }
+
+      const promise = (async (): Promise<{ isNewUser: boolean }> => {
+        const ref = doc(db, 'users', signedInUser.uid);
+        try {
+          const snap = await getDoc(ref);
+          if (!snap.exists()) {
+            await setDoc(ref, {
+              uid: signedInUser.uid,
+              email: (signedInUser.email || '').slice(0, 200),
+              displayName: (signedInUser.displayName || 'Traveler').slice(0, 120),
+              accountType: 'tourist',
+              country: '',
+              visitorType: '',
+              preferredDates: '',
+              travelersCount: 2,
+              budgetTier: 'mid-range',
+              tripDurationDays: 7,
+              accommodationType: 'Guesthouse / Lodge',
+              travelPace: 'balanced',
+              transportPref: 'Mixed overland & flights',
+              interests: [],
+              accessibilityNotes: '',
+              language: 'en',
+              onboardingCompleted: false,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            return { isNewUser: true };
+          }
+
+          // Preserve existing profile data, roles, onboarding status, and preferences.
+          // Only fill displayName if previously blank or generic placeholder.
+          const existing = snap.data() as Partial<UserProfile>;
+          const googleName = (signedInUser.displayName || '').trim().slice(0, 120);
+          if (
+            googleName &&
+            (!existing.displayName || existing.displayName.trim() === 'Traveler')
+          ) {
+            await updateDoc(ref, {
+              displayName: googleName,
+              updatedAt: serverTimestamp(),
+            });
+          }
+          return { isNewUser: false };
+        } catch (err) {
+          if (profileEnsurePromiseRef.current?.uid === signedInUser.uid) {
+            profileEnsurePromiseRef.current = null;
+          }
+          console.warn('Profile ensure notice:', err);
+          return { isNewUser: false };
+        }
+      })();
+
+      profileEnsurePromiseRef.current = { uid: signedInUser.uid, promise };
+      return promise;
+    },
+    []
+  );
+
+  // Backup profile bootstrap for persisted sessions (e.g., page reload while signed in)
   useEffect(() => {
     if (!authReady || !user || !user.emailVerified) return;
+    void ensureUserProfileDoc(user);
+  }, [authReady, user, ensureUserProfileDoc]);
+
+  const handleAuthSuccess = useCallback(
+    async (
+      signedInUser: User,
+      intent: GoogleAuthIntent,
+      redirectTarget?: string | null
+    ) => {
+      const { isNewUser } = await ensureUserProfileDoc(signedInUser);
+
+      if (!signedInUser.emailVerified) {
+        showToast(
+          'Signed in with Google, but your Google email is not verified. Verify your email to sync cloud data.',
+          'warning'
+        );
+      } else if (intent === 'signup') {
+        showToast(
+          isNewUser
+            ? 'Account created with Google! Your 50 free welcome credits are activating.'
+            : 'Welcome back — signed in to your existing Nepal Companion account.',
+          'success'
+        );
+      } else {
+        showToast(
+          isNewUser
+            ? 'Signed in with Google! Your 50 free welcome credits are activating.'
+            : 'Signed in with Google.',
+          'success'
+        );
+      }
+
+      if (redirectTarget) {
+        const cleanTarget = sanitizeReturnPath(redirectTarget);
+        const currentUrl =
+          typeof window !== 'undefined'
+            ? `${window.location.pathname}${window.location.search}`
+            : pathname || '/';
+        if (cleanTarget !== currentUrl) {
+          router.replace(cleanTarget);
+        }
+      }
+    },
+    [ensureUserProfileDoc, pathname, router, showToast]
+  );
+
+  // Process Firebase redirect sign-in result on mount (for popup-blocked / mobile / Safari redirect flow)
+  useEffect(() => {
+    if (typeof window === 'undefined' || redirectCheckedRef.current) return;
+    redirectCheckedRef.current = true;
+
     let active = true;
     void (async () => {
-      const ref = doc(db, 'users', user.uid);
       try {
-        const snap = await getDoc(ref);
-        if (!snap.exists() && active) {
-          await setDoc(ref, {
-            uid: user.uid,
-            email: (user.email || '').slice(0, 200),
-            displayName: (user.displayName || 'Traveler').slice(0, 120),
-            accountType: 'tourist',
-            country: '',
-            visitorType: '',
-            preferredDates: '',
-            travelersCount: 2,
-            budgetTier: 'mid-range',
-            tripDurationDays: 7,
-            accommodationType: 'Guesthouse / Lodge',
-            travelPace: 'balanced',
-            transportPref: 'Mixed overland & flights',
-            interests: [],
-            accessibilityNotes: '',
-            language: 'en',
-            onboardingCompleted: false,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
+        await setPersistence(auth, browserLocalPersistence).catch(() => {});
+        const result = await getRedirectResult(auth);
+        if (!active) return;
+
+        const pending = peekPendingAuthRedirect();
+        clearPendingAuthRedirect();
+
+        if (result?.user) {
+          await handleAuthSuccess(
+            result.user,
+            pending?.intent ?? 'signin',
+            pending?.returnPath
+          );
         }
       } catch (err) {
-        console.warn('Profile bootstrap skipped:', err);
+        clearPendingAuthRedirect();
+        if (!active) return;
+        const hostname = window.location.hostname || 'this domain';
+        const classified = classifyFirebaseAuthError(err, hostname);
+        if (classified.category !== 'cancelled' && classified.message) {
+          console.error('Google redirect auth error:', classified.code, err);
+          showToast(classified.message, 'error');
+        }
       }
     })();
+
     return () => {
       active = false;
     };
-  }, [authReady, user]);
+  }, [handleAuthSuccess, showToast]);
 
   const logAdminAction = useCallback(
     async (action: string, targetCollection: string, targetId: string, summary: string) => {
@@ -658,28 +810,91 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [isAdmin]
   );
 
-  const signInWithGoogle = useCallback(async () => {
-    try {
-      await signInWithPopup(auth, googleProvider);
-      showToast('Signed in with Google.', 'success');
-    } catch (err) {
-      const code = (err as { code?: string })?.code || '';
-      if (code === 'auth/popup-closed-by-user') return;
-      if (code === 'auth/unauthorized-domain') {
-        const hostname = typeof window !== 'undefined' ? window.location.hostname : 'this preview domain';
-        console.error('Firebase Auth unauthorized domain:', hostname, 'Add this hostname in Firebase Console → Authentication → Settings → Authorized domains.');
-        showToast(`Google sign-in is blocked for preview domain "${hostname}". Add this hostname in Firebase Console → Authentication → Settings → Authorized domains, or use the deployed authorized domain.`, 'error');
-        return;
+  const runGoogleAuthFlow = useCallback(
+    async (options?: GoogleAuthOptions) => {
+      if (authBusyRef.current) return;
+      const intent: GoogleAuthIntent = options?.intent === 'signup' ? 'signup' : 'signin';
+      const currentUrl =
+        typeof window !== 'undefined'
+          ? `${window.location.pathname}${window.location.search}`
+          : pathname || '/';
+      const returnPath = sanitizeReturnPath(options?.redirectPath ?? currentUrl);
+      const hostname =
+        typeof window !== 'undefined' ? window.location.hostname || 'this domain' : 'this domain';
+
+      authBusyRef.current = true;
+      setAuthBusy(true);
+      try {
+        await setPersistence(auth, browserLocalPersistence).catch(() => {});
+        const cred = await signInWithPopup(auth, googleProvider);
+        clearPendingAuthRedirect();
+        await handleAuthSuccess(cred.user, intent, options?.redirectPath ? returnPath : null);
+      } catch (err) {
+        const classified = classifyFirebaseAuthError(err, hostname);
+
+        if (classified.category === 'cancelled') {
+          if (classified.code === 'auth/popup-closed-by-user') {
+            showToast('Sign-in was cancelled before completing.', 'neutral');
+          }
+          return;
+        }
+
+        if (classified.shouldFallbackToRedirect) {
+          if (isEmbeddedIframe()) {
+            showToast(
+              'Sign-in popup was blocked in this embedded preview. Allow popups for this site or open the app in a standalone browser tab to sign in with Google.',
+              'error'
+            );
+            return;
+          }
+
+          try {
+            savePendingAuthRedirect(intent, returnPath);
+            showToast('Opening Google sign-in redirect…', 'neutral');
+            await signInWithRedirect(auth, googleProvider);
+            return;
+          } catch (redirectErr) {
+            clearPendingAuthRedirect();
+            const redirectClassified = classifyFirebaseAuthError(redirectErr, hostname);
+            console.error('Google redirect fallback error:', redirectClassified.code, redirectErr);
+            showToast(redirectClassified.message, 'error');
+            return;
+          }
+        }
+
+        console.error('Google auth error:', classified.code, err);
+        showToast(classified.message, 'error');
+      } finally {
+        authBusyRef.current = false;
+        setAuthBusy(false);
       }
-      if (code === 'auth/operation-not-allowed') {
-        showToast('Google sign-in is not enabled for this Firebase project. Enable Google under Firebase Console → Authentication → Sign-in method.', 'error');
-        return;
-      }
-      showToast(err instanceof Error ? err.message : 'Google sign-in failed.', 'error');
-    }
-  }, [showToast]);
+    },
+    [handleAuthSuccess, pathname, showToast]
+  );
+
+  const signInWithGoogle = useCallback(
+    async (options?: GoogleAuthOptions) => {
+      await runGoogleAuthFlow({
+        intent: options?.intent ?? 'signin',
+        redirectPath: options?.redirectPath,
+      });
+    },
+    [runGoogleAuthFlow]
+  );
+
+  const signUpWithGoogle = useCallback(
+    async (options?: { redirectPath?: string }) => {
+      await runGoogleAuthFlow({
+        intent: 'signup',
+        redirectPath: options?.redirectPath,
+      });
+    },
+    [runGoogleAuthFlow]
+  );
 
   const signOutUser = useCallback(async () => {
+    clearPendingAuthRedirect();
+    profileEnsurePromiseRef.current = null;
     await signOut(auth);
     showToast('Signed out.', 'neutral');
   }, [showToast]);
@@ -1331,9 +1546,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       navigate,
       user,
       authReady,
+      authBusy,
       isAdmin,
       profile,
       signInWithGoogle,
+      signUpWithGoogle,
       signOutUser,
       saveUserProfile,
       deleteAccountData,
@@ -1383,9 +1600,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       navigate,
       user,
       authReady,
+      authBusy,
       isAdmin,
       profile,
       signInWithGoogle,
+      signUpWithGoogle,
       signOutUser,
       saveUserProfile,
       deleteAccountData,
