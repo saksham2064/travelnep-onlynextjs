@@ -14,7 +14,7 @@ import {
 import { useApp } from '../context/AppContext.tsx';
 import { useOnlineStatus } from '../hooks/usePWA.ts';
 import { formatBytes } from '../lib/offlineDb.ts';
-import { formatCurrency } from '../data/nepalData.ts';
+import { formatCurrency, formatNepalDateTime } from '../data/nepalData.ts';
 import { PWAInstallButton } from '../components/PWAInstallButton.tsx';
 import { SafeImage } from '../components/SafeImage.tsx';
 
@@ -187,7 +187,7 @@ export const OfflineView: React.FC = () => {
                       {rec.weather ? ' · 7-day weather snapshot' : ''}
                     </p>
                     <p className="text-[11px] text-slate-500 font-mono-num mt-1.5">
-                      Saved {new Date(rec.savedAt).toLocaleString()} · {formatBytes(rec.bytes)}
+                      Saved {formatNepalDateTime(rec.savedAt)} · {formatBytes(rec.bytes)}
                     </p>
                   </div>
                   <div className="flex items-center justify-between pt-2 border-t border-slate-100">
@@ -260,7 +260,7 @@ export const OfflineView: React.FC = () => {
                     </span>
                   </p>
                   <p className="text-[11px] text-slate-500 font-mono-num">
-                    Saved {new Date(rec.savedAt).toLocaleString()} · {formatBytes(rec.bytes)}
+                    Saved {formatNepalDateTime(rec.savedAt)} · {formatBytes(rec.bytes)}
                   </p>
                 </div>
                 <div className="flex items-center justify-between pt-3 border-t border-slate-100">
@@ -316,7 +316,7 @@ export const OfflineView: React.FC = () => {
               <li key={q.id} className="py-2 flex items-center justify-between gap-3">
                 <span>{q.label}</span>
                 <span className="font-mono-num text-[11px] text-amber-800 shrink-0">
-                  {new Date(q.createdAt).toLocaleString()}
+                  {formatNepalDateTime(q.createdAt)}
                 </span>
               </li>
             ))}

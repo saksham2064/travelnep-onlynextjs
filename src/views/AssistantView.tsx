@@ -23,6 +23,7 @@ import {
 import { useApp } from '../context/AppContext.tsx';
 import { useWallet } from '../context/WalletContext.tsx';
 import { MessageContent } from '../components/MessageContent.tsx';
+import { formatNepalDate } from '../data/nepalData.ts';
 import { downloadMarkdownFile, exportTextAsPdf } from '../lib/exportUtils.ts';
 import type {
   AssistantConversation,
@@ -62,6 +63,13 @@ function loadStoredConversations(): AssistantConversation[] {
   }
 }
 
+const INITIAL_CONVERSATION: AssistantConversation = {
+  id: 'chat_initial',
+  title: 'New conversation',
+  updatedAt: '',
+  messages: [],
+};
+
 function makeEmptyConversation(): AssistantConversation {
   return {
     id: createId('chat'),
@@ -86,11 +94,11 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
     requireProOrOpenModal,
   } = useWallet();
 
-  const [conversations, setConversations] = useState<AssistantConversation[]>(() => {
-    const stored = loadStoredConversations();
-    return stored.length > 0 ? stored : [makeEmptyConversation()];
-  });
-  const [activeId, setActiveId] = useState<string>(() => conversations[0]?.id ?? '');
+  const [conversations, setConversations] = useState<AssistantConversation[]>([
+    INITIAL_CONVERSATION,
+  ]);
+  const [activeId, setActiveId] = useState<string>(INITIAL_CONVERSATION.id);
+  const hasLoadedStorageRef = useRef(false);
   const [input, setInput] = useState('');
   const [priorityRouting, setPriorityRouting] = useState(false);
   const [streaming, setStreaming] = useState(false);
@@ -130,8 +138,23 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
     [customPrompts, activePersonaId]
   );
 
+  // Hydrate conversations from localStorage after mount to keep SSR and initial client HTML identical
+  useEffect(() => {
+    const stored = loadStoredConversations();
+    hasLoadedStorageRef.current = true;
+    if (stored.length > 0) {
+      setConversations(stored);
+      setActiveId(stored[0].id);
+    } else {
+      const fresh = makeEmptyConversation();
+      setConversations([fresh]);
+      setActiveId(fresh.id);
+    }
+  }, []);
+
   // Persist conversations in localStorage (up to 20 chats)
   useEffect(() => {
+    if (!hasLoadedStorageRef.current) return;
     try {
       const trimmed = conversations.slice(0, MAX_STORED_CHATS);
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
@@ -169,7 +192,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
               messages: nextMessages,
             };
           })
-          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt, 'en-US'))
           .slice(0, MAX_STORED_CHATS)
       );
     },
@@ -493,7 +516,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
   const handleExportPdf = (msg: AssistantMessage) => {
     if (!requireProOrOpenModal('Print / Save as PDF Export')) return;
     const title = activeConversation?.title || 'Nepal Companion Briefing';
-    const meta = `Exported ${new Date().toLocaleDateString()} · Gemini AI (${msg.modelUsed || 'grounded'})`;
+    const meta = `Exported ${formatNepalDate(Date.now())} · Gemini AI (${msg.modelUsed || 'grounded'})`;
     exportTextAsPdf(title, meta, msg.content);
   };
 
@@ -516,7 +539,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
       return;
     }
     if (content.length > MAX_UPLOAD_CHARS) {
-      showToast(`File exceeds ${MAX_UPLOAD_CHARS.toLocaleString()} characters.`, 'warning');
+      showToast(`File exceeds ${MAX_UPLOAD_CHARS.toLocaleString('en-US')} characters.`, 'warning');
       return;
     }
 
@@ -527,8 +550,8 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
       role: 'user',
       fileName: file.name,
       content: question
-        ? `Analyze uploaded notes **${file.name}** (${content.length.toLocaleString()} chars): ${question}`
-        : `Analyze uploaded travel notes **${file.name}** (${content.length.toLocaleString()} chars) for pacing, routes, permits, and budget.`,
+        ? `Analyze uploaded notes **${file.name}** (${content.length.toLocaleString('en-US')} chars): ${question}`
+        : `Analyze uploaded travel notes **${file.name}** (${content.length.toLocaleString('en-US')} chars) for pacing, routes, permits, and budget.`,
       createdAt: new Date().toISOString(),
     };
     const pendingId = createId('msg');
@@ -624,7 +647,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
   };
 
   const costLabel = wallet
-    ? `1 credit / message · ${wallet.credits_balance.toLocaleString()} available`
+    ? `1 credit / message · ${wallet.credits_balance.toLocaleString('en-US')} available`
     : `1 credit / message · ${guestRemaining} free guest actions left`;
 
   const renderHistoryList = () => (

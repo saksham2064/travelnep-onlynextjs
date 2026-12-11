@@ -67,7 +67,7 @@ export const SafeImage: React.FC<SafeImageProps> = ({
 
   const pal = TONE_PALETTES[tone];
   return (
-    <div
+    <span
       role="img"
       aria-label={alt}
       className={`relative overflow-hidden bg-gradient-to-br ${pal.bg} flex flex-col justify-between p-5 select-none ${className}`}
@@ -106,16 +106,16 @@ export const SafeImage: React.FC<SafeImageProps> = ({
         <circle cx="318" cy="56" r="18" fill="none" stroke={pal.stroke} strokeWidth="0.9" />
       </svg>
 
-      <div className="relative z-10 flex items-center gap-2 text-xs text-white/75 font-mono-num">
+      <span className="relative z-10 flex items-center gap-2 text-xs text-white/75 font-mono-num">
         <Mountain className="w-3.5 h-3.5 shrink-0" />
         <span>{sublabel || 'Topographic Plate'}</span>
-      </div>
+      </span>
 
-      <div className="relative z-10">
-        <p className={`font-display text-lg font-semibold leading-snug ${pal.accent}`}>
+      <span className="relative z-10 block">
+        <span className={`block font-display text-lg font-semibold leading-snug ${pal.accent}`}>
           {label || alt}
-        </p>
-      </div>
-    </div>
+        </span>
+      </span>
+    </span>
   );
 };

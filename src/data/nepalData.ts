@@ -75,6 +75,35 @@ export function formatCurrency(amountNpr: number, currency: DisplayCurrency = 'N
   return `${spec.symbol}${converted.toLocaleString('en-US')}`;
 }
 
+export function formatNumber(value: number): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  return safe.toLocaleString('en-US');
+}
+
+export function formatNepalDate(value: number | string | Date): string {
+  const d = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(d.getTime())) return '—';
+  return new Intl.DateTimeFormat('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'Asia/Kathmandu',
+  }).format(d);
+}
+
+export function formatNepalDateTime(value: number | string | Date): string {
+  const d = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(d.getTime())) return '—';
+  return new Intl.DateTimeFormat('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Asia/Kathmandu',
+  }).format(d);
+}
+
 export function safeExternalUrl(raw?: string | null): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
@@ -103,7 +132,7 @@ export const SEED_DESTINATIONS: Destination[] = [
   (a, b) =>
     Number(b.featured) - Number(a.featured) ||
     b.popularityScore - a.popularityScore ||
-    a.name.localeCompare(b.name)
+    a.name.localeCompare(b.name, 'en-US')
 );
 
 export const SEED_BUSINESSES: Business[] = [
@@ -609,12 +638,12 @@ export function searchAndRankDestinations(
       return b.destination.popularityScore - a.destination.popularityScore || b.destination.rating - a.destination.rating;
     }
     if (sortBy === 'cost_asc') {
-      return a.destination.minDailyNpr - b.destination.minDailyNpr || a.destination.slug.localeCompare(b.destination.slug);
+      return a.destination.minDailyNpr - b.destination.minDailyNpr || a.destination.slug.localeCompare(b.destination.slug, 'en-US');
     }
     if (sortBy === 'cost_desc') {
-      return b.destination.maxDailyNpr - a.destination.maxDailyNpr || a.destination.slug.localeCompare(b.destination.slug);
+      return b.destination.maxDailyNpr - a.destination.maxDailyNpr || a.destination.slug.localeCompare(b.destination.slug, 'en-US');
     }
-    return b.score - a.score || b.destination.popularityScore - a.destination.popularityScore || a.destination.slug.localeCompare(b.destination.slug);
+    return b.score - a.score || b.destination.popularityScore - a.destination.popularityScore || a.destination.slug.localeCompare(b.destination.slug, 'en-US');
   });
 
   return results;

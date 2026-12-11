@@ -114,9 +114,9 @@ function buildBudgetBreakdown(d: DestinationSeedInput): DestinationBudgetBreakdo
   const isTeraiOrCity = d.elevationM <= 1500 && !/trek|alpine|remote/i.test(d.category);
 
   const defaults: DestinationBudgetBreakdown = {
-    budgetNprRange: `Est. NPR ${bMin.toLocaleString()}–${bMax.toLocaleString()} / person / day`,
-    midRangeNprRange: `Est. NPR ${mMin.toLocaleString()}–${mMax.toLocaleString()} / person / day`,
-    premiumNprRange: `Est. NPR ${pMin.toLocaleString()}–${pMax.toLocaleString()} / person / day`,
+    budgetNprRange: `Est. NPR ${bMin.toLocaleString('en-US')}–${bMax.toLocaleString('en-US')} / person / day`,
+    midRangeNprRange: `Est. NPR ${mMin.toLocaleString('en-US')}–${mMax.toLocaleString('en-US')} / person / day`,
+    premiumNprRange: `Est. NPR ${pMin.toLocaleString('en-US')}–${pMax.toLocaleString('en-US')} / person / day`,
     accommodationEstimate: isRemoteAlpine
       ? 'Est. NPR 800–2,500/night for simple teahouse rooms (higher in peak season or private bath lodges; confirm heating surcharges locally).'
       : isTeraiOrCity
@@ -212,10 +212,10 @@ function buildPracticalGuide(d: DestinationSeedInput): DestinationPracticalGuide
     safety:
       'Travel in daylight along hill roads, confirm weather before crossings, and keep emergency contacts (Police 100 · Tourist Police 1144) saved offline.',
     altitudeConsiderations: veryHigh
-      ? `Maximum elevation reaches ${d.elevationM.toLocaleString()}m—ascend gradually (≤500m sleeping gain/day above 3,000m), hydrate well, and descend immediately if AMS symptoms appear.`
+      ? `Maximum elevation reaches ${d.elevationM.toLocaleString('en-US')}m—ascend gradually (≤500m sleeping gain/day above 3,000m), hydrate well, and descend immediately if AMS symptoms appear.`
       : highAlt
-        ? `Elevation sits around ${d.elevationM.toLocaleString()}m—pace your first day gently, stay hydrated, and layer against sharp evening chill.`
-        : `At ${d.elevationM.toLocaleString()}m, altitude sickness is generally not a factor, though steep sun or sudden hill chills still require pacing.`,
+        ? `Elevation sits around ${d.elevationM.toLocaleString('en-US')}m—pace your first day gently, stay hydrated, and layer against sharp evening chill.`
+        : `At ${d.elevationM.toLocaleString('en-US')}m, altitude sickness is generally not a factor, though steep sun or sudden hill chills still require pacing.`,
     requiredPermits: d.travelRequirements,
     guideRequirements:
       /restricted|manaslu|upper mustang|upper dolpo|kanchenjunga|humla|tsum/i.test(
@@ -258,13 +258,13 @@ export function buildDestinationProfile(d: DestinationSeedInput): Destination {
     detailedIntroduction: d.description,
     whatMakesItSpecial:
       d.whatMakesItSpecial ||
-      `${d.name} stands out in ${d.district} (${d.province}) for its distinctive blend of ${d.category.toLowerCase()} scenery at ${d.elevationM.toLocaleString()}m elevation.`,
+      `${d.name} stands out in ${d.district} (${d.province}) for its distinctive blend of ${d.category.toLowerCase()} scenery at ${d.elevationM.toLocaleString('en-US')}m elevation.`,
     whyTravelersVisit:
       d.whyTravelersVisit ||
       `Travelers visit ${d.name} for ${d.thingsToDo.slice(0, 2).join(' and ').toLowerCase()}, typically spending ${d.visitDurationLabel}.`,
     landscapeGeography:
       d.landscapeGeography ||
-      `Situated at approximately ${d.elevationM.toLocaleString()}m in ${d.district} District (${d.province}), experiencing a ${d.climate.toLowerCase()} climate.`,
+      `Situated at approximately ${d.elevationM.toLocaleString('en-US')}m in ${d.district} District (${d.province}), experiencing a ${d.climate.toLowerCase()} climate.`,
     culturalSignificance:
       d.culturalSignificance ||
       `Rooted in the local heritage and community life of ${d.municipality}, ${d.district}, welcoming respectful visitors across ${d.bestMonths.slice(0, 4).join(', ')}.`,

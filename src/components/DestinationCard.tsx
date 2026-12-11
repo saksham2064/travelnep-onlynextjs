@@ -62,7 +62,7 @@ export const DestinationCard: React.FC<DestinationCardProps> = ({
               src={d.imageUrl}
               alt={`${d.name} in ${locationLabel}, Nepal`}
               label={d.name}
-              sublabel={`${locationLabel} · ${d.elevationM.toLocaleString()}m`}
+              sublabel={`${locationLabel} · ${d.elevationM.toLocaleString('en-US')}m`}
               tone={pickToneForClimate(d.climate, d.category)}
               loading={imagePriority ? 'eager' : 'lazy'}
               className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300 ease-out"
@@ -125,7 +125,7 @@ export const DestinationCard: React.FC<DestinationCardProps> = ({
               <div>
                 <dt className="text-slate-500">Elevation</dt>
                 <dd className="font-mono-num font-semibold text-slate-900 mt-0.5">
-                  {d.elevationM.toLocaleString()}m
+                  {d.elevationM.toLocaleString('en-US')}m
                 </dd>
               </div>
               <div>
@@ -175,7 +175,7 @@ export const DestinationCard: React.FC<DestinationCardProps> = ({
             src={d.imageUrl}
             alt={`${d.name} in ${locationLabel}, Nepal`}
             label={d.name}
-            sublabel={`${locationLabel} · ${d.elevationM.toLocaleString()}m`}
+            sublabel={`${locationLabel} · ${d.elevationM.toLocaleString('en-US')}m`}
             tone={pickToneForClimate(d.climate, d.category)}
             loading={imagePriority ? 'eager' : 'lazy'}
             className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300 ease-out"
@@ -202,7 +202,7 @@ export const DestinationCard: React.FC<DestinationCardProps> = ({
           <div className="flex items-center justify-between gap-2 text-xs">
             <p className="text-slate-500 truncate">
               {locationLabel} · {d.category} ·{' '}
-              <span className="font-mono-num">{d.elevationM.toLocaleString()}m</span>
+              <span className="font-mono-num">{d.elevationM.toLocaleString('en-US')}m</span>
             </p>
             {displayRating > 0 && (
               <span className="inline-flex items-center gap-1 font-mono-num font-medium text-slate-800 shrink-0">

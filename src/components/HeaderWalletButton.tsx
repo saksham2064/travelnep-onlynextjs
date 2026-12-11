@@ -54,8 +54,8 @@ export const HeaderWalletButton: React.FC = () => {
   const label = user
     ? wallet
       ? isPro
-        ? `${totalCredits.toLocaleString()} cr · PRO`
-        : `${totalCredits.toLocaleString()} cr`
+        ? `${totalCredits.toLocaleString('en-US')} cr · PRO`
+        : `${totalCredits.toLocaleString('en-US')} cr`
       : walletLoading
         ? 'Syncing…'
         : isInitializingWallet
@@ -106,7 +106,7 @@ export const HeaderWalletButton: React.FC = () => {
                 <div>
                   <p className="text-xs text-slate-500">Total AI Credits</p>
                   <p className="font-mono-num text-2xl font-semibold text-slate-900 mt-0.5">
-                    {totalCredits.toLocaleString()}
+                    {totalCredits.toLocaleString('en-US')}
                   </p>
                 </div>
                 <span
@@ -137,7 +137,7 @@ export const HeaderWalletButton: React.FC = () => {
                 <div className="flex justify-between text-xs">
                   <span className="text-slate-600">Paid Pro balance</span>
                   <span className="font-mono-num font-medium text-slate-900">
-                    {paidCredits.toLocaleString()} cr
+                    {paidCredits.toLocaleString('en-US')} cr
                   </span>
                 </div>
 

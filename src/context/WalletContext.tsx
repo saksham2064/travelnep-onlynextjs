@@ -549,7 +549,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         );
         showToast(
           decision === 'approved'
-            ? `Approved Pro (+${PRO_MONTHLY_CREDITS.toLocaleString()} credits, 30 days) for ${request.user_email}.`
+            ? `Approved Pro (+${PRO_MONTHLY_CREDITS.toLocaleString('en-US')} credits, 30 days) for ${request.user_email}.`
             : `Rejected request ${request.reference_code}.`,
           decision === 'approved' ? 'success' : 'neutral'
         );

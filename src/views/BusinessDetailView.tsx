@@ -665,7 +665,7 @@ export const BusinessDetailView: React.FC<{ id: string }> = ({ id }) => {
                         lat: linkedDest.lat,
                         lng: linkedDest.lng,
                         title: linkedDest.name,
-                        subtitle: `${linkedDest.elevationM.toLocaleString()}m hub`,
+                        subtitle: `${linkedDest.elevationM.toLocaleString('en-US')}m hub`,
                         kind: 'destination' as const,
                         onSelect: () => navigate({ page: 'destination', slug: linkedDest.slug }),
                       },
@@ -685,7 +685,7 @@ export const BusinessDetailView: React.FC<{ id: string }> = ({ id }) => {
                   src={linkedDest.imageUrl}
                   alt={linkedDest.name}
                   label={linkedDest.name}
-                  sublabel={`${linkedDest.region} · ${linkedDest.elevationM.toLocaleString()}m`}
+                  sublabel={`${linkedDest.region} · ${linkedDest.elevationM.toLocaleString('en-US')}m`}
                   tone={pickToneForClimate(linkedDest.climate, linkedDest.category)}
                   className="w-full h-full object-cover"
                 />
@@ -697,7 +697,7 @@ export const BusinessDetailView: React.FC<{ id: string }> = ({ id }) => {
                     {linkedDest.name}
                   </h3>
                   <p className="text-xs text-slate-500 font-mono-num mt-0.5">
-                    {linkedDest.elevationM.toLocaleString()}m · {linkedDest.visitDurationLabel} ·{' '}
+                    {linkedDest.elevationM.toLocaleString('en-US')}m · {linkedDest.visitDurationLabel} ·{' '}
                     {formatCurrency(linkedDest.minDailyNpr, 'NPR')}–
                     {formatCurrency(linkedDest.maxDailyNpr, 'NPR')}/day
                   </p>

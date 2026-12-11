@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useEffect } from 'react';
+import React, { useEffect } from 'react';
 import { ErrorBoundary } from './ErrorBoundary.tsx';
 import { Layout } from './Layout.tsx';
 import { AppProvider } from '../context/AppContext.tsx';
@@ -21,19 +21,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   return (
     <ErrorBoundary>
-      <Suspense
-        fallback={
-          <div className="min-h-screen bg-slate-50 flex items-center justify-center text-sm text-slate-600">
-            Loading Nepal Companion…
-          </div>
-        }
-      >
-        <AppProvider>
-          <WalletProvider>
-            <Layout>{children}</Layout>
-          </WalletProvider>
-        </AppProvider>
-      </Suspense>
+      <AppProvider>
+        <WalletProvider>
+          <Layout>{children}</Layout>
+        </WalletProvider>
+      </AppProvider>
     </ErrorBoundary>
   );
 };

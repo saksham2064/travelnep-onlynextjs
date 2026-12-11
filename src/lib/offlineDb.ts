@@ -77,7 +77,7 @@ export async function getAllOfflineDestinations(): Promise<OfflineDestinationRec
       req.onerror = () => reject(req.error);
     });
     db.close();
-    return list.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+    return list.sort((a, b) => b.savedAt.localeCompare(a.savedAt, 'en-US'));
   } catch {
     return [];
   }
@@ -122,7 +122,7 @@ export async function getAllOfflineTrips(): Promise<OfflineTripRecord[]> {
       req.onerror = () => reject(req.error);
     });
     db.close();
-    return list.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+    return list.sort((a, b) => b.savedAt.localeCompare(a.savedAt, 'en-US'));
   } catch {
     return [];
   }
@@ -168,7 +168,7 @@ export async function getAllQueuedActions(): Promise<OfflineQueuedAction[]> {
       req.onerror = () => reject(req.error);
     });
     db.close();
-    return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt, 'en-US'));
   } catch {
     return [];
   }

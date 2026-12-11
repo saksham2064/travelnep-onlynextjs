@@ -72,8 +72,8 @@ export const PlannerView: React.FC<{ addSlug?: string }> = ({ addSlug }) => {
   const [title, setTitle] = useState('Autumn Annapurna & Valley Loop');
   const [startLocation, setStartLocation] = useState('Kathmandu');
   const [currency, setCurrency] = useState<DisplayCurrency>('NPR');
-  const [startDate, setStartDate] = useState(() => defaultStartDate());
-  const [endDate, setEndDate] = useState(() => addDaysIso(defaultStartDate(), 4));
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [travelers, setTravelers] = useState(2);
   const [budgetTier, setBudgetTier] = useState<BudgetTier>('mid-range');
   const [travelStyle, setTravelStyle] = useState('Balanced culture & scenic walks');
@@ -111,6 +111,12 @@ export const PlannerView: React.FC<{ addSlug?: string }> = ({ addSlug }) => {
   const [stopRegion, setStopRegion] = useState('all');
 
   useEffect(() => {
+    const initialStart = defaultStartDate();
+    setStartDate((prev) => prev || initialStart);
+    setEndDate((prev) => prev || addDaysIso(initialStart, 4));
+  }, []);
+
+  useEffect(() => {
     if (!addSlug) return;
     setDestinationSlugs((prev) => (prev.includes(addSlug) ? prev : [...prev, addSlug]));
   }, [addSlug]);
@@ -124,7 +130,7 @@ export const PlannerView: React.FC<{ addSlug?: string }> = ({ addSlug }) => {
   // Build snapshot object for saving/exporting/assistant sync
   const currentTripSnapshot = useMemo<Trip>(
     () => ({
-      id: tripId || `draft-${Date.now()}`,
+      id: tripId || '',
       ownerId: user?.uid || 'guest',
       title,
       startLocation,
@@ -438,7 +444,7 @@ export const PlannerView: React.FC<{ addSlug?: string }> = ({ addSlug }) => {
         lat: d.lat,
         lng: d.lng,
         title: d.name,
-        subtitle: `${d.region} · ${d.elevationM.toLocaleString()}m`,
+        subtitle: `${d.region} · ${d.elevationM.toLocaleString('en-US')}m`,
         kind: 'stop' as const,
         orderNumber: idx + 1,
         onSelect: () => navigate({ page: 'destination', slug: d.slug }),
@@ -611,8 +617,8 @@ export const PlannerView: React.FC<{ addSlug?: string }> = ({ addSlug }) => {
               <input
                 type="date"
                 value={endDate}
-                min={startDate}
-                max={addDaysIso(startDate, 13)}
+                min={startDate || undefined}
+                max={startDate ? addDaysIso(startDate, 13) : undefined}
                 onChange={(e) => setEndDate(e.target.value)}
                 className="mt-1 w-full px-3 py-2 text-sm font-mono-num bg-white border border-slate-200 rounded-lg"
               />
@@ -743,7 +749,7 @@ export const PlannerView: React.FC<{ addSlug?: string }> = ({ addSlug }) => {
               >
                 <option value="all">All provinces</option>
                 {Array.from(new Set(destinations.map((d) => d.region)))
-                  .sort()
+                  .sort((a, b) => a.localeCompare(b, 'en-US'))
                   .map((reg) => (
                     <option key={reg} value={reg}>
                       {reg}

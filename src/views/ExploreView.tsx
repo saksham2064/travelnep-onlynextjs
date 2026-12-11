@@ -101,15 +101,15 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   }, [initialQuery, initialRegion, initialBudget, initialCategory, initialMonth, initialMaxDays]);
 
   const regions = useMemo(
-    () => Array.from(new Set(destinations.map((d) => d.region))).sort(),
+    () => Array.from(new Set(destinations.map((d) => d.region))).sort((a, b) => a.localeCompare(b, 'en-US')),
     [destinations]
   );
   const categories = useMemo(
-    () => Array.from(new Set(destinations.map((d) => d.category))).sort(),
+    () => Array.from(new Set(destinations.map((d) => d.category))).sort((a, b) => a.localeCompare(b, 'en-US')),
     [destinations]
   );
   const climates = useMemo(
-    () => Array.from(new Set(destinations.map((d) => d.climate))).sort(),
+    () => Array.from(new Set(destinations.map((d) => d.climate))).sort((a, b) => a.localeCompare(b, 'en-US')),
     [destinations]
   );
 
@@ -221,7 +221,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         lat: d.lat,
         lng: d.lng,
         title: d.name,
-        subtitle: `${d.region} · ${d.elevationM.toLocaleString()}m · ${formatCurrency(d.minDailyNpr, 'NPR')}+/day`,
+        subtitle: `${d.region} · ${d.elevationM.toLocaleString('en-US')}m · ${formatCurrency(d.minDailyNpr, 'NPR')}+/day`,
         kind: 'destination' as const,
         onSelect: () => navigate({ page: 'destination', slug: d.slug }),
       })),

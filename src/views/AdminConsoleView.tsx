@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext.tsx';
 import { useWallet } from '../context/WalletContext.tsx';
-import { SEED_DESTINATIONS } from '../data/nepalData.ts';
+import { formatNepalDateTime, SEED_DESTINATIONS } from '../data/nepalData.ts';
 import { PRICING_TABLE } from '../lib/billing.ts';
 import { CloudinaryImageUploader } from '../components/CloudinaryImageUploader.tsx';
 import { SafeImage } from '../components/SafeImage.tsx';
@@ -75,10 +75,10 @@ function emptyDestination(): Destination {
 
 function formatTs(raw: unknown): string {
   if (!raw) return '—';
-  if (typeof raw === 'number') return new Date(raw).toLocaleString();
+  if (typeof raw === 'number') return formatNepalDateTime(raw);
   if (typeof raw === 'object' && raw !== null && 'seconds' in raw) {
     const s = (raw as { seconds?: number }).seconds;
-    if (typeof s === 'number') return new Date(s * 1000).toLocaleString();
+    if (typeof s === 'number') return formatNepalDateTime(s * 1000);
   }
   return '—';
 }

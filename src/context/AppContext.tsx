@@ -9,7 +9,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   browserLocalPersistence,
   getRedirectResult,
@@ -307,10 +307,9 @@ function genDocId(prefix: string): string {
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const router = useRouter();
   const pathname = usePathname();
-  const searchParams = useSearchParams();
   const route = useMemo(
-    () => parseRouteFromPath(pathname, searchParams),
-    [pathname, searchParams]
+    () => parseRouteFromPath(pathname, null),
+    [pathname]
   );
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);

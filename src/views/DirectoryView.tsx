@@ -75,7 +75,7 @@ export const DirectoryView: React.FC<{ initialDestinationSlug?: string }> = ({
   );
 
   const regions = useMemo(
-    () => Array.from(new Set(destinations.map((d) => d.region))).sort(),
+    () => Array.from(new Set(destinations.map((d) => d.region))).sort((a, b) => a.localeCompare(b, 'en-US')),
     [destinations]
   );
 

@@ -1,7 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   BookmarkX,
@@ -13,13 +12,14 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext.tsx';
 import { useWallet } from '../context/WalletContext.tsx';
+import { formatNepalDate } from '../data/nepalData.ts';
 import { sanitizeReturnPath } from '../lib/authHelpers.ts';
 import { FREE_BUCKET_CAP, formatCooldown, PRICING_TABLE } from '../lib/billing.ts';
 import { OnboardingPanel } from '../components/OnboardingPanel.tsx';
 import { SafeImage } from '../components/SafeImage.tsx';
 
 export const AccountView: React.FC = () => {
-  const searchParams = useSearchParams();
+  const [redirectTarget, setRedirectTarget] = useState<string | undefined>(undefined);
   const {
     user,
     authBusy,
@@ -63,8 +63,11 @@ export const AccountView: React.FC = () => {
     [upgradeRequests]
   );
 
-  const rawRedirect = searchParams?.get('redirect');
-  const redirectTarget = rawRedirect ? sanitizeReturnPath(rawRedirect) : undefined;
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const rawRedirect = params.get('redirect');
+    setRedirectTarget(rawRedirect ? sanitizeReturnPath(rawRedirect) : undefined);
+  }, []);
 
   if (!user) {
     return (
@@ -211,7 +214,7 @@ export const AccountView: React.FC = () => {
               <span>{isPro ? 'Nepal Companion Pro' : 'Free Tier Wallet'}</span>
               {wallet?.subscription_expires_at && isPro && !isAdmin && (
                 <span className="text-slate-500 font-normal">
-                  · renews/expires {new Date(wallet.subscription_expires_at).toLocaleDateString()}
+                  · renews/expires {formatNepalDate(wallet.subscription_expires_at)}
                 </span>
               )}
             </div>
@@ -262,7 +265,7 @@ export const AccountView: React.FC = () => {
           <div>
             <p className="text-xs text-slate-500">Total available credits</p>
             <p className="font-display font-mono-num text-3xl font-bold text-slate-900 mt-1">
-              {totalBal.toLocaleString()}
+              {totalBal.toLocaleString('en-US')}
             </p>
             <p className="text-[11px] text-slate-500 mt-1">{regionCaption}</p>
           </div>
@@ -306,7 +309,7 @@ export const AccountView: React.FC = () => {
           <div>
             <p className="text-xs text-slate-500">Paid Pro credit balance</p>
             <p className="font-display font-mono-num text-3xl font-bold text-slate-900 mt-1">
-              {paidBal.toLocaleString()}
+              {paidBal.toLocaleString('en-US')}
             </p>
             <p className="text-[11px] text-slate-500 mt-1">
               +2,500 credits granted per approved monthly QR payment
@@ -352,7 +355,7 @@ export const AccountView: React.FC = () => {
                         </span>
                       </td>
                       <td className="px-3.5 py-2.5 font-mono-num text-slate-500">
-                        {r.createdAt ? new Date(r.createdAt).toLocaleDateString() : '—'}
+                        {r.createdAt ? formatNepalDate(r.createdAt) : '—'}
                       </td>
                       <td className="px-3.5 py-2.5 text-slate-500">{r.admin_note || '—'}</td>
                     </tr>
