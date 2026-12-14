@@ -2,7 +2,13 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Coins, Gift, ShieldCheck } from 'lucide-react';
-import { formatCooldown, FREE_BUCKET_CAP, PRICING_TABLE } from '../lib/billing.ts';
+import {
+  DAILY_BONUS_CREDITS,
+  formatCooldown,
+  FREE_BUCKET_CAP,
+  PRICING_TABLE,
+  WELCOME_CREDITS,
+} from '../lib/billing.ts';
 import { useApp } from '../context/AppContext.tsx';
 import { useWallet } from '../context/WalletContext.tsx';
 
@@ -61,10 +67,10 @@ export const HeaderWalletButton: React.FC = () => {
         : isInitializingWallet
           ? 'Activating…'
           : walletInitError
-            ? 'Retry +50 cr'
+            ? `Retry +${WELCOME_CREDITS} cr`
             : !user.emailVerified
               ? 'Verify email'
-              : 'Activate +50 cr'
+              : `Activate +${WELCOME_CREDITS} cr`
     : `${guestRemaining} free ${guestRemaining === 1 ? 'try' : 'tries'}`;
 
   const handleClaim = async () => {
@@ -154,7 +160,7 @@ export const HeaderWalletButton: React.FC = () => {
                       : `Claim +${dailyClaimState.added} daily credits`
                     : dailyClaimState?.reason === 'bucket_full'
                       ? 'Free bucket full (100/100)'
-                      : `Next +10 bonus in ${formatCooldown(dailyClaimState?.msUntilEligible ?? 0)}`}
+                      : `Next +${DAILY_BONUS_CREDITS} bonus in ${formatCooldown(dailyClaimState?.msUntilEligible ?? 0)}`}
                 </button>
               </div>
             </>
@@ -163,7 +169,7 @@ export const HeaderWalletButton: React.FC = () => {
               <div className="w-5 h-5 border-2 border-red-700 border-t-transparent rounded-full animate-spin mb-2" />
               <p className="text-xs text-slate-600">
                 {isInitializingWallet
-                  ? 'Activating your 50 welcome credits…'
+                  ? `Activating your ${WELCOME_CREDITS} welcome credits…`
                   : 'Loading your AI credit wallet…'}
               </p>
             </div>
@@ -171,10 +177,10 @@ export const HeaderWalletButton: React.FC = () => {
             <div className="pb-3 border-b border-slate-100">
               <p className="text-xs text-slate-500">Email Verification Required</p>
               <p className="font-semibold text-slate-900 mt-0.5 text-sm">
-                Verify your account for +50 cr
+                Verify your account for +{WELCOME_CREDITS} cr
               </p>
               <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                Sign in with a verified Google email address to activate your 50 free welcome credits and daily bonus.
+                Sign in with a verified Google email address to activate your {WELCOME_CREDITS} free welcome credits and daily bonus.
               </p>
             </div>
           ) : user ? (
@@ -190,7 +196,7 @@ export const HeaderWalletButton: React.FC = () => {
                   walletInitError ? 'text-red-700' : 'text-slate-600'
                 }`}
               >
-                {walletInitError || 'Your wallet is not created yet. Activate your 50 free welcome AI credits below.'}
+                {walletInitError || `Your wallet is not created yet. Activate your ${WELCOME_CREDITS} free welcome AI credits below.`}
               </p>
               <button
                 type="button"
@@ -198,7 +204,7 @@ export const HeaderWalletButton: React.FC = () => {
                 onClick={() => void retryWalletInit()}
                 className="mt-3 w-full py-2 px-3 text-xs font-medium text-white bg-red-700 hover:bg-red-800 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
               >
-                {walletInitError ? 'Retry Wallet Activation (+50 cr)' : 'Activate 50 Welcome Credits'}
+                {walletInitError ? `Retry Wallet Activation (+${WELCOME_CREDITS} cr)` : `Activate ${WELCOME_CREDITS} Welcome Credits`}
               </button>
             </div>
           ) : (
@@ -208,8 +214,8 @@ export const HeaderWalletButton: React.FC = () => {
                 {guestRemaining} / {guestLimit} free tries left
               </p>
               <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
-                Sign in with Google for <strong>50 free welcome credits</strong> plus{' '}
-                <strong>+10 daily login credits</strong>.
+                Sign in with Google for <strong>{WELCOME_CREDITS} free welcome credits</strong> plus{' '}
+                <strong>+{DAILY_BONUS_CREDITS} daily login credits</strong>.
               </p>
               <div className="mt-3 space-y-2">
                 <button
@@ -221,7 +227,7 @@ export const HeaderWalletButton: React.FC = () => {
                   }}
                   className="w-full py-2 px-3 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
                 >
-                  {authBusy ? 'Connecting to Google…' : 'Sign in with Google (+50 cr)'}
+                  {authBusy ? 'Connecting to Google…' : `Sign in with Google (+${WELCOME_CREDITS} cr)`}
                 </button>
                 <button
                   type="button"

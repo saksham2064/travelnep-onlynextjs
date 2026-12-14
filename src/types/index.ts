@@ -63,7 +63,8 @@ export type NepalProvince =
 export type DestinationVerificationStatus =
   | 'baseline_survey'
   | 'partially_verified'
-  | 'needs_field_verification';
+  | 'needs_field_verification'
+  | 'verified';
 
 export interface DestinationBudgetBreakdown {
   budgetNprRange: string;
@@ -116,6 +117,7 @@ export interface Destination {
   description: string;
   imageUrl: string;
   imagePublicId?: string;
+  imageSource?: string;
   lat: number;
   lng: number;
   elevationM: number;
@@ -391,7 +393,16 @@ export interface CostBreakdown {
 
 export interface BillingErrorPayload {
   error: string;
-  code: 'INSUFFICIENT_CREDITS' | 'GUEST_LIMIT_REACHED' | 'PRO_REQUIRED' | 'AUTH_INVALID';
+  code:
+    | 'INSUFFICIENT_CREDITS'
+    | 'GUEST_LIMIT_REACHED'
+    | 'PRO_REQUIRED'
+    | 'AUTH_INVALID'
+    | 'CREDIT_RESERVATION_FAILED'
+    | 'CREDIT_SETTLEMENT_CONFLICT'
+    | 'DUPLICATE_REQUEST'
+    | 'RATE_LIMITED'
+    | 'RATE_LIMIT_UNAVAILABLE';
   required?: number;
   available?: number;
   guestRemaining?: number;
@@ -408,6 +419,10 @@ export interface UpgradeModalTrigger {
 
 export interface CreditSyncMeta {
   deducted?: number;
+  refunded?: boolean;
+  deduplicated?: boolean;
+  settlementFailed?: boolean;
+  tampered?: boolean;
   creditsRemaining?: number;
   freeRemaining?: number;
   paidRemaining?: number;
@@ -461,6 +476,90 @@ export interface OfflineQueuedAction {
   createdAt: string;
 }
 
+export type StoryStatus = 'published' | 'draft';
+export type CommentModerationStatus = 'approved' | 'hidden' | 'removed';
+export type ContactRequestStatus = 'new' | 'reviewed' | 'archived';
+export type FeedbackType =
+  | 'Bug Report'
+  | 'Feature Suggestion'
+  | 'Travel Information Correction'
+  | 'General Feedback';
+export type FeedbackStatus = 'New' | 'Reviewing' | 'Resolved';
+
+export interface StoryFaqItem {
+  question: string;
+  answer: string;
+}
+
+export interface StorySection {
+  id: string;
+  heading: string;
+  paragraphs: string[];
+  bullets?: string[];
+  note?: string;
+}
+
+export interface TravelStory {
+  id: string;
+  slug: string;
+  title: string;
+  excerpt: string;
+  coverImageUrl: string;
+  coverImagePublicId?: string;
+  coverImageAlt: string;
+  category: string;
+  destinationSlug?: string;
+  destinationName?: string;
+  authorName: string;
+  readingTimeLabel: string;
+  publishedAt: string;
+  status: StoryStatus;
+  bodyText: string;
+  sections?: StorySection[];
+  faqs?: StoryFaqItem[];
+  verificationNotice?: string;
+  isSeed?: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface StoryComment {
+  id: string;
+  storySlug: string;
+  authorId: string;
+  authorName: string;
+  content: string;
+  moderationStatus: CommentModerationStatus;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ContactRequest {
+  id: string;
+  name: string;
+  email: string;
+  subject: string;
+  message: string;
+  userId?: string;
+  status: ContactRequestStatus;
+  adminNotes: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface FeedbackSubmission {
+  id: string;
+  feedbackType: FeedbackType;
+  message: string;
+  email: string;
+  pageReference: string;
+  userId?: string;
+  status: FeedbackStatus;
+  adminNotes: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export type AppRoute =
   | { page: 'home' }
   | {
@@ -477,7 +576,12 @@ export type AppRoute =
   | { page: 'directory'; destinationSlug?: string }
   | { page: 'businessDetail'; id: string }
   | { page: 'assistant'; prompt?: string }
+  | { page: 'stories' }
+  | { page: 'storyDetail'; slug: string }
+  | { page: 'contact' }
+  | { page: 'feedback' }
   | { page: 'offline' }
   | { page: 'business' }
   | { page: 'admin' }
   | { page: 'account' };
+

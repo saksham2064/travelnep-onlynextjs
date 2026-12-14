@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
-import { checkGeneralRateLimit } from '../../../../server/apiHelpers.ts';
+import { checkWeatherRateLimit } from '../../../../server/apiHelpers.ts';
 import { fetchNepalWeather, isWithinNepalBounds } from '../../../../server/weatherService.ts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
-  const limited = checkGeneralRateLimit(req);
+  const limited = await checkWeatherRateLimit(req);
   if (limited) return limited;
 
   const { searchParams } = new URL(req.url);

@@ -94,7 +94,7 @@ export function formatGeminiError(err: unknown): { status: number; message: stri
     return {
       status: 503,
       message:
-        'Gemini AI is not configured on this server yet. Please set GEMINI_API_KEY to enable AI features.',
+        'Travel Assistance is not configured on this server yet. Please set GEMINI_API_KEY to enable AI features.',
     };
   }
 
@@ -106,7 +106,7 @@ export function formatGeminiError(err: unknown): { status: number; message: stri
     return {
       status: 503,
       message:
-        'Gemini AI could not authenticate with the server configuration. Please verify the Gemini API key.',
+        'Travel Assistance could not authenticate with the server configuration. Please verify the API key.',
     };
   }
 
@@ -114,7 +114,7 @@ export function formatGeminiError(err: unknown): { status: number; message: stri
     return {
       status: 429,
       message:
-        'Gemini AI is temporarily busy or rate-limited. Please wait a moment and try again.',
+        'Travel Assistance is temporarily busy or rate-limited. Please wait a moment and try again.',
     };
   }
 
@@ -125,7 +125,7 @@ export function formatGeminiError(err: unknown): { status: number; message: stri
   ) {
     return {
       status: 503,
-      message: 'Gemini AI is temporarily unavailable. Please try again in a few moments.',
+      message: 'Travel Assistance is temporarily unavailable. Please try again in a few moments.',
     };
   }
 
@@ -134,7 +134,7 @@ export function formatGeminiError(err: unknown): { status: number; message: stri
     message:
       msg && msg.length <= 200 && !containsSensitiveDetails(msg)
         ? msg
-        : 'Gemini AI request failed. Please try again.',
+        : 'Travel Assistance request failed. Please try again.',
   };
 }
 
@@ -171,7 +171,7 @@ export async function generateContentResilient(
   const ai = getGeminiClient();
   if (!ai) {
     throw new GeminiServiceError(
-      'Gemini AI is not configured on this server yet. Please set GEMINI_API_KEY to enable AI features.',
+      'Travel Assistance is not configured on this server yet. Please set GEMINI_API_KEY to enable AI features.',
       503
     );
   }
@@ -230,7 +230,7 @@ export async function generateContentStreamResilient(
   const ai = getGeminiClient();
   if (!ai) {
     throw new GeminiServiceError(
-      'Gemini AI is not configured on this server yet. Please set GEMINI_API_KEY to enable AI features.',
+      'Travel Assistance is not configured on this server yet. Please set GEMINI_API_KEY to enable AI features.',
       503
     );
   }

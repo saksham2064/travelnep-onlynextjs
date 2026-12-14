@@ -12,7 +12,6 @@ import {
   CloudSun,
   Compass,
   Copy,
-  Download,
   Edit3,
   ExternalLink,
   Flag,
@@ -25,7 +24,7 @@ import {
   Trash2,
   Wind,
 } from 'lucide-react';
-import { formatCurrency } from '../data/nepalData.ts';
+import { formatCurrency, formatNumber } from '../data/nepalData.ts';
 import { useApp } from '../context/AppContext.tsx';
 import { CostEstimatorCard } from '../components/CostEstimatorCard.tsx';
 import { NepalMap } from '../components/NepalMap.tsx';
@@ -38,6 +37,7 @@ const VERIFICATION_LABELS: Record<string, string> = {
   baseline_survey: 'Curated editorial baseline',
   partially_verified: 'Partially field-verified',
   needs_field_verification: 'Needs on-site confirmation',
+  verified: 'Field-verified guide',
 };
 
 export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
@@ -49,7 +49,6 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
     savedSlugs,
     offlineDestinations,
     toggleSaveDestination,
-    saveDestinationOffline,
     addReview,
     updateReview,
     deleteReview,
@@ -102,7 +101,7 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
         if (active) {
           if (offlineRec?.weather) {
             setWeather(offlineRec.weather);
-            setWeatherError('Showing last cached offline forecast.');
+            setWeatherError('Showing last cached forecast.');
           } else {
             setWeatherError(err instanceof Error ? err.message : 'Live forecast unavailable.');
           }
@@ -156,7 +155,10 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
 
   const nearbyDests = useMemo(() => {
     if (!dest) return [];
-    const direct = (dest.nearbySlugs || [])
+    const candidateSlugs = Array.from(
+      new Set([...(dest.nearbySlugs || []), ...(dest.recommendedCombinations || [])])
+    );
+    const direct = candidateSlugs
       .map((s) => destinations.find((d) => d.slug === s))
       .filter((d): d is NonNullable<typeof d> => Boolean(d));
     if (direct.length >= 3) return direct.slice(0, 3);
@@ -186,7 +188,6 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
   }
 
   const isSaved = savedSlugs.includes(dest.slug);
-  const isCachedOffline = Boolean(offlineRec);
   const provinceLabel = dest.province || `${dest.region} Province`;
   const osmUrl = `https://www.openstreetmap.org/?mlat=${encodeURIComponent(dest.lat.toFixed(5))}&mlon=${encodeURIComponent(dest.lng.toFixed(5))}#map=12/${encodeURIComponent(dest.lat.toFixed(5))}/${encodeURIComponent(dest.lng.toFixed(5))}`;
 
@@ -240,7 +241,11 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
 
   const handleReportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user && navigator.onLine) {
+    if (!user) {
+      if (!navigator.onLine) {
+        showToast('Sign in with Google while online before submitting reports.', 'warning');
+        return;
+      }
       await signInWithGoogle();
       return;
     }
@@ -271,11 +276,18 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
     VERIFICATION_LABELS[dest.verificationStatus || 'baseline_survey'] ||
     'Curated editorial baseline';
 
+  const hasSpecificActivities =
+    (dest.adventureActivities?.length ?? 0) > 0 ||
+    (dest.culturalExperiences?.length ?? 0) > 0 ||
+    (dest.familyActivities?.length ?? 0) > 0;
   const quickActivities = Array.from(
     new Set([
       ...(dest.adventureActivities ?? []),
       ...(dest.culturalExperiences ?? []),
       ...(dest.familyActivities ?? []),
+      ...(!hasSpecificActivities
+        ? (dest.activities?.length ? dest.activities : dest.thingsToDo)
+        : []),
     ])
   ).slice(0, 6);
 
@@ -290,6 +302,13 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
   const bestSeasonSummary =
     dest.accessInfo?.seasonalAvailability ||
     (dest.bestMonths.length > 0 ? dest.bestMonths.join(', ') : 'Confirm seasonal conditions');
+
+  const hasBudgetBreakdown = Boolean(
+    dest.budgetBreakdown &&
+      Object.values(dest.budgetBreakdown).some(
+        (v) => typeof v === 'string' && v.trim().length > 0
+      )
+  );
 
   return (
     <div className="max-w-[1240px] mx-auto px-4 sm:px-6 py-8 space-y-10">
@@ -353,7 +372,7 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
             src={dest.imageUrl}
             alt={`${dest.name} in ${dest.district || dest.region}, Nepal`}
             label={dest.name}
-            sublabel={`${dest.district ? `${dest.district} · ` : ''}${dest.region} · ${dest.elevationM.toLocaleString()}m`}
+            sublabel={`${dest.district ? `${dest.district} · ` : ''}${dest.region} · ${formatNumber(dest.elevationM)}m`}
             tone={pickToneForClimate(dest.climate, dest.category)}
             loading="eager"
             className="w-full h-full object-cover"
@@ -406,7 +425,7 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
                 <dt className="text-slate-500">Elevation</dt>
                 <dd className="font-mono-num text-sm font-semibold text-slate-900 mt-0.5 flex items-center gap-1.5">
                   <Mountain className="w-3.5 h-3.5 text-slate-400" />
-                  {dest.elevationM.toLocaleString()} m
+                  {formatNumber(dest.elevationM)} m
                 </dd>
               </div>
               <div>
@@ -429,7 +448,9 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
                 <dd className="text-slate-900 font-medium mt-0.5 flex items-start gap-1">
                   <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
                   <span>
-                    {dest.bestMonths.slice(0, 4).join(', ')} · {dest.difficulty}
+                    {[dest.bestMonths.slice(0, 4).join(', '), dest.difficulty]
+                      .filter(Boolean)
+                      .join(' · ') || 'See guide'}
                   </span>
                 </dd>
               </div>
@@ -437,6 +458,7 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
 
             <p className="text-[11px] text-slate-400 mt-4">
               Source: {dest.sourceName} · Updated {dest.lastVerifiedAt}
+              {dest.imageSource ? ` · Photo: ${dest.imageSource}` : ''}
             </p>
           </div>
 
@@ -459,14 +481,6 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
             >
               <Bookmark className={`w-3.5 h-3.5 ${isSaved ? 'fill-current' : ''}`} />
               {isSaved ? 'Bookmarked' : 'Bookmark'}
-            </button>
-            <button
-              type="button"
-              onClick={() => void saveDestinationOffline(dest, weather)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap"
-            >
-              <Download className="w-3.5 h-3.5 text-teal-700" />
-              {isCachedOffline ? 'Update offline copy' : 'Save offline'}
             </button>
           </div>
         </div>
@@ -557,19 +571,21 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
               </div>
             )}
 
-            <div className="pt-4 border-t border-slate-100">
-              <h3 className="font-display text-sm font-semibold text-slate-900 mb-2.5">
-                Top highlights &amp; experiences
-              </h3>
-              <ul className="space-y-2 text-sm text-slate-700">
-                {highlightsList.map((item, idx) => (
-                  <li key={idx} className="flex items-start gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-teal-700 shrink-0 mt-0.5" />
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            {highlightsList.length > 0 && (
+              <div className="pt-4 border-t border-slate-100">
+                <h3 className="font-display text-sm font-semibold text-slate-900 mb-2.5">
+                  Top highlights &amp; experiences
+                </h3>
+                <ul className="space-y-2 text-sm text-slate-700">
+                  {highlightsList.map((item, idx) => (
+                    <li key={idx} className="flex items-start gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-teal-700 shrink-0 mt-0.5" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             {dest.tags.length > 0 && (
               <div className="pt-4 border-t border-slate-100 text-xs text-slate-500">
@@ -586,14 +602,20 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
                 <h2 className="font-display text-base font-semibold text-slate-900 pb-2.5 border-b border-slate-100">
                   Key attractions ({attractionsList.length})
                 </h2>
-                <ul className="mt-3 space-y-2 text-sm text-slate-700">
-                  {attractionsList.map((attr, idx) => (
-                    <li key={idx} className="flex items-start gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-teal-700 shrink-0 mt-0.5" />
-                      <span>{attr}</span>
-                    </li>
-                  ))}
-                </ul>
+                {attractionsList.length > 0 ? (
+                  <ul className="mt-3 space-y-2 text-sm text-slate-700">
+                    {attractionsList.map((attr, idx) => (
+                      <li key={idx} className="flex items-start gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-teal-700 shrink-0 mt-0.5" />
+                        <span>{attr}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-3 text-xs text-slate-500">
+                    Attractions and highlights are being updated for this destination.
+                  </p>
+                )}
 
                 {dest.nearbyAttractions && dest.nearbyAttractions.length > 0 && (
                   <div className="mt-4 pt-3 border-t border-slate-100">
@@ -616,14 +638,20 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
                 <h2 className="font-display text-base font-semibold text-slate-900 pb-2.5 border-b border-slate-100">
                   Activities &amp; local experiences
                 </h2>
-                <ul className="mt-3 space-y-2 text-sm text-slate-700">
-                  {quickActivities.map((act, idx) => (
-                    <li key={idx} className="flex items-start gap-2">
-                      <Check className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
-                      <span>{act}</span>
-                    </li>
-                  ))}
-                </ul>
+                {quickActivities.length > 0 ? (
+                  <ul className="mt-3 space-y-2 text-sm text-slate-700">
+                    {quickActivities.map((act, idx) => (
+                      <li key={idx} className="flex items-start gap-2">
+                        <Check className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
+                        <span>{act}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-3 text-xs text-slate-500">
+                    Ask local partners or check seasonal advisories for current activities.
+                  </p>
+                )}
 
                 {viewpointsAndPhoto.length > 0 && (
                   <div className="mt-4 pt-3 border-t border-slate-100">
@@ -662,7 +690,7 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
           </section>
 
           {/* 3. Transparent Daily Budget Breakdown + Interactive Cost Estimator */}
-          {dest.budgetBreakdown && (
+          {hasBudgetBreakdown && dest.budgetBreakdown && (
             <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
               <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-slate-100">
                 <h2 className="font-display text-lg font-semibold text-slate-900">
@@ -673,53 +701,69 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                <div className="border border-slate-200 rounded-lg p-3.5 bg-slate-50/60">
-                  <p className="text-slate-500 font-medium">Budget</p>
-                  <p className="font-mono-num text-sm font-semibold text-slate-900 mt-1">
-                    {dest.budgetBreakdown.budgetNprRange}
-                  </p>
+              {(dest.budgetBreakdown.budgetNprRange ||
+                dest.budgetBreakdown.midRangeNprRange ||
+                dest.budgetBreakdown.premiumNprRange) && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                  <div className="border border-slate-200 rounded-lg p-3.5 bg-slate-50/60">
+                    <p className="text-slate-500 font-medium">Budget</p>
+                    <p className="font-mono-num text-sm font-semibold text-slate-900 mt-1">
+                      {dest.budgetBreakdown.budgetNprRange || '—'}
+                    </p>
+                  </div>
+                  <div className="border border-slate-200 rounded-lg p-3.5 bg-slate-50/60">
+                    <p className="text-slate-500 font-medium">Mid-range</p>
+                    <p className="font-mono-num text-sm font-semibold text-slate-900 mt-1">
+                      {dest.budgetBreakdown.midRangeNprRange || '—'}
+                    </p>
+                  </div>
+                  <div className="border border-slate-200 rounded-lg p-3.5 bg-slate-50/60">
+                    <p className="text-slate-500 font-medium">Premium</p>
+                    <p className="font-mono-num text-sm font-semibold text-slate-900 mt-1">
+                      {dest.budgetBreakdown.premiumNprRange || '—'}
+                    </p>
+                  </div>
                 </div>
-                <div className="border border-slate-200 rounded-lg p-3.5 bg-slate-50/60">
-                  <p className="text-slate-500 font-medium">Mid-range</p>
-                  <p className="font-mono-num text-sm font-semibold text-slate-900 mt-1">
-                    {dest.budgetBreakdown.midRangeNprRange}
-                  </p>
-                </div>
-                <div className="border border-slate-200 rounded-lg p-3.5 bg-slate-50/60">
-                  <p className="text-slate-500 font-medium">Premium</p>
-                  <p className="font-mono-num text-sm font-semibold text-slate-900 mt-1">
-                    {dest.budgetBreakdown.premiumNprRange}
-                  </p>
-                </div>
-              </div>
+              )}
 
               <dl className="divide-y divide-slate-100 text-sm">
-                <div className="py-2.5 first:pt-0 grid grid-cols-1 sm:grid-cols-[170px_1fr] gap-1">
-                  <dt className="text-xs font-medium text-slate-500">Accommodation est.</dt>
-                  <dd className="text-slate-700">{dest.budgetBreakdown.accommodationEstimate}</dd>
-                </div>
-                <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[170px_1fr] gap-1">
-                  <dt className="text-xs font-medium text-slate-500">Food &amp; meals est.</dt>
-                  <dd className="text-slate-700">{dest.budgetBreakdown.foodEstimate}</dd>
-                </div>
-                <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[170px_1fr] gap-1">
-                  <dt className="text-xs font-medium text-slate-500">Transport est.</dt>
-                  <dd className="text-slate-700">{dest.budgetBreakdown.transportEstimate}</dd>
-                </div>
-                <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[170px_1fr] gap-1">
-                  <dt className="text-xs font-medium text-slate-500">Permits &amp; guides</dt>
-                  <dd className="text-slate-700">{dest.budgetBreakdown.guidePermitEstimate}</dd>
-                </div>
-                <div className="py-2.5 last:pb-0 grid grid-cols-1 sm:grid-cols-[170px_1fr] gap-1">
-                  <dt className="text-xs font-medium text-slate-500">Activities est.</dt>
-                  <dd className="text-slate-700">{dest.budgetBreakdown.activityEstimate}</dd>
-                </div>
+                {dest.budgetBreakdown.accommodationEstimate && (
+                  <div className="py-2.5 first:pt-0 grid grid-cols-1 sm:grid-cols-[170px_1fr] gap-1">
+                    <dt className="text-xs font-medium text-slate-500">Accommodation est.</dt>
+                    <dd className="text-slate-700">{dest.budgetBreakdown.accommodationEstimate}</dd>
+                  </div>
+                )}
+                {dest.budgetBreakdown.foodEstimate && (
+                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[170px_1fr] gap-1">
+                    <dt className="text-xs font-medium text-slate-500">Food &amp; meals est.</dt>
+                    <dd className="text-slate-700">{dest.budgetBreakdown.foodEstimate}</dd>
+                  </div>
+                )}
+                {dest.budgetBreakdown.transportEstimate && (
+                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[170px_1fr] gap-1">
+                    <dt className="text-xs font-medium text-slate-500">Transport est.</dt>
+                    <dd className="text-slate-700">{dest.budgetBreakdown.transportEstimate}</dd>
+                  </div>
+                )}
+                {dest.budgetBreakdown.guidePermitEstimate && (
+                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[170px_1fr] gap-1">
+                    <dt className="text-xs font-medium text-slate-500">Permits &amp; guides</dt>
+                    <dd className="text-slate-700">{dest.budgetBreakdown.guidePermitEstimate}</dd>
+                  </div>
+                )}
+                {dest.budgetBreakdown.activityEstimate && (
+                  <div className="py-2.5 last:pb-0 grid grid-cols-1 sm:grid-cols-[170px_1fr] gap-1">
+                    <dt className="text-xs font-medium text-slate-500">Activities est.</dt>
+                    <dd className="text-slate-700">{dest.budgetBreakdown.activityEstimate}</dd>
+                  </div>
+                )}
               </dl>
 
-              <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200/80 rounded-lg px-3.5 py-2.5 leading-relaxed">
-                {dest.budgetBreakdown.estimationBasis}
-              </p>
+              {dest.budgetBreakdown.estimationBasis && (
+                <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200/80 rounded-lg px-3.5 py-2.5 leading-relaxed">
+                  {dest.budgetBreakdown.estimationBasis}
+                </p>
+              )}
             </section>
           )}
 
@@ -738,15 +782,25 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
               <div className="py-2.5 first:pt-0 grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-1">
                 <dt className="text-xs font-medium text-slate-500">Nearest hub &amp; modes</dt>
                 <dd className="text-slate-800">
-                  {dest.accessInfo
-                    ? `${dest.accessInfo.nearestHub} · ${dest.accessInfo.accessModes.join(', ')}`
+                  {dest.accessInfo &&
+                  (dest.accessInfo.nearestHub || dest.accessInfo.accessModes.length > 0)
+                    ? [
+                        dest.accessInfo.nearestHub,
+                        dest.accessInfo.accessModes.join(', '),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')
                     : dest.region}
                 </dd>
               </div>
-              <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-1">
-                <dt className="text-xs font-medium text-slate-500">From Kathmandu</dt>
-                <dd className="text-slate-700 leading-relaxed">{dest.howToReach}</dd>
-              </div>
+              {(dest.howToReach || dest.accessInfo?.fromKathmandu) && (
+                <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-1">
+                  <dt className="text-xs font-medium text-slate-500">From Kathmandu</dt>
+                  <dd className="text-slate-700 leading-relaxed">
+                    {dest.howToReach || dest.accessInfo?.fromKathmandu}
+                  </dd>
+                </div>
+              )}
               {dest.accessInfo?.approxTravelTime && (
                 <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-1">
                   <dt className="text-xs font-medium text-slate-500">Est. travel time</dt>
@@ -766,7 +820,9 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
               <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-1">
                 <dt className="text-xs font-medium text-slate-500">Permits &amp; entry</dt>
                 <dd className="text-slate-700 leading-relaxed">
-                  {dest.travelRequirements} · {dest.entryFeeNote}
+                  {[dest.travelRequirements, dest.entryFeeNote]
+                    .filter(Boolean)
+                    .join(' · ') || 'Confirm locally prior to departure.'}
                 </dd>
               </div>
               <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-1">
@@ -864,60 +920,88 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
             <dl className="divide-y divide-slate-100 text-sm">
               {dest.practicalGuide && (
                 <>
-                  <div className="py-2.5 first:pt-0 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
-                    <dt className="text-xs font-medium text-slate-500">Accommodation</dt>
-                    <dd className="text-slate-700">{dest.practicalGuide.accommodation}</dd>
-                  </div>
-                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
-                    <dt className="text-xs font-medium text-slate-500">Food &amp; dining</dt>
-                    <dd className="text-slate-700">{dest.practicalGuide.food}</dd>
-                  </div>
-                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
-                    <dt className="text-xs font-medium text-slate-500">Drinking water</dt>
-                    <dd className="text-slate-700">{dest.practicalGuide.drinkingWater}</dd>
-                  </div>
-                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
-                    <dt className="text-xs font-medium text-slate-500">Internet &amp; mobile</dt>
-                    <dd className="text-slate-700">{dest.practicalGuide.internetMobile}</dd>
-                  </div>
-                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
-                    <dt className="text-xs font-medium text-slate-500">Electricity</dt>
-                    <dd className="text-slate-700">{dest.practicalGuide.electricity}</dd>
-                  </div>
-                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
-                    <dt className="text-xs font-medium text-slate-500">ATMs &amp; cash</dt>
-                    <dd className="text-slate-700">{dest.practicalGuide.atmCash}</dd>
-                  </div>
-                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
-                    <dt className="text-xs font-medium text-slate-500">Medical facilities</dt>
-                    <dd className="text-slate-700">{dest.practicalGuide.medicalFacilities}</dd>
-                  </div>
-                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
-                    <dt className="text-xs font-medium text-slate-500">Accessibility</dt>
-                    <dd className="text-slate-700">{dest.practicalGuide.accessibility}</dd>
-                  </div>
-                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
-                    <dt className="text-xs font-medium text-slate-500">Local transport</dt>
-                    <dd className="text-slate-700">{dest.practicalGuide.localTransport}</dd>
-                  </div>
-                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
-                    <dt className="text-xs font-medium text-slate-500">Altitude &amp; safety</dt>
-                    <dd className="text-slate-700">
-                      {dest.practicalGuide.altitudeConsiderations} {dest.practicalGuide.safety}
-                    </dd>
-                  </div>
-                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
-                    <dt className="text-xs font-medium text-slate-500">Guide requirement</dt>
-                    <dd className="text-slate-700">{dest.practicalGuide.guideRequirements}</dd>
-                  </div>
-                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
-                    <dt className="text-xs font-medium text-slate-500">Cultural etiquette</dt>
-                    <dd className="text-slate-700">{dest.practicalGuide.culturalEtiquette}</dd>
-                  </div>
-                  <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
-                    <dt className="text-xs font-medium text-slate-500">Responsible travel</dt>
-                    <dd className="text-slate-700">{dest.practicalGuide.environmentalResponsibility}</dd>
-                  </div>
+                  {dest.practicalGuide.accommodation && (
+                    <div className="py-2.5 first:pt-0 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                      <dt className="text-xs font-medium text-slate-500">Accommodation</dt>
+                      <dd className="text-slate-700">{dest.practicalGuide.accommodation}</dd>
+                    </div>
+                  )}
+                  {dest.practicalGuide.food && (
+                    <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                      <dt className="text-xs font-medium text-slate-500">Food &amp; dining</dt>
+                      <dd className="text-slate-700">{dest.practicalGuide.food}</dd>
+                    </div>
+                  )}
+                  {dest.practicalGuide.drinkingWater && (
+                    <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                      <dt className="text-xs font-medium text-slate-500">Drinking water</dt>
+                      <dd className="text-slate-700">{dest.practicalGuide.drinkingWater}</dd>
+                    </div>
+                  )}
+                  {dest.practicalGuide.internetMobile && (
+                    <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                      <dt className="text-xs font-medium text-slate-500">Internet &amp; mobile</dt>
+                      <dd className="text-slate-700">{dest.practicalGuide.internetMobile}</dd>
+                    </div>
+                  )}
+                  {dest.practicalGuide.electricity && (
+                    <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                      <dt className="text-xs font-medium text-slate-500">Electricity</dt>
+                      <dd className="text-slate-700">{dest.practicalGuide.electricity}</dd>
+                    </div>
+                  )}
+                  {dest.practicalGuide.atmCash && (
+                    <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                      <dt className="text-xs font-medium text-slate-500">ATMs &amp; cash</dt>
+                      <dd className="text-slate-700">{dest.practicalGuide.atmCash}</dd>
+                    </div>
+                  )}
+                  {dest.practicalGuide.medicalFacilities && (
+                    <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                      <dt className="text-xs font-medium text-slate-500">Medical facilities</dt>
+                      <dd className="text-slate-700">{dest.practicalGuide.medicalFacilities}</dd>
+                    </div>
+                  )}
+                  {dest.practicalGuide.accessibility && (
+                    <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                      <dt className="text-xs font-medium text-slate-500">Accessibility</dt>
+                      <dd className="text-slate-700">{dest.practicalGuide.accessibility}</dd>
+                    </div>
+                  )}
+                  {dest.practicalGuide.localTransport && (
+                    <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                      <dt className="text-xs font-medium text-slate-500">Local transport</dt>
+                      <dd className="text-slate-700">{dest.practicalGuide.localTransport}</dd>
+                    </div>
+                  )}
+                  {(dest.practicalGuide.altitudeConsiderations || dest.practicalGuide.safety) && (
+                    <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                      <dt className="text-xs font-medium text-slate-500">Altitude &amp; safety</dt>
+                      <dd className="text-slate-700">
+                        {[dest.practicalGuide.altitudeConsiderations, dest.practicalGuide.safety]
+                          .filter(Boolean)
+                          .join(' ')}
+                      </dd>
+                    </div>
+                  )}
+                  {dest.practicalGuide.guideRequirements && (
+                    <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                      <dt className="text-xs font-medium text-slate-500">Guide requirement</dt>
+                      <dd className="text-slate-700">{dest.practicalGuide.guideRequirements}</dd>
+                    </div>
+                  )}
+                  {dest.practicalGuide.culturalEtiquette && (
+                    <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                      <dt className="text-xs font-medium text-slate-500">Cultural etiquette</dt>
+                      <dd className="text-slate-700">{dest.practicalGuide.culturalEtiquette}</dd>
+                    </div>
+                  )}
+                  {dest.practicalGuide.environmentalResponsibility && (
+                    <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
+                      <dt className="text-xs font-medium text-slate-500">Responsible travel</dt>
+                      <dd className="text-slate-700">{dest.practicalGuide.environmentalResponsibility}</dd>
+                    </div>
+                  )}
                 </>
               )}
               <div className="py-2.5 grid grid-cols-1 sm:grid-cols-[185px_1fr] gap-1">
@@ -970,7 +1054,7 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
                   lat: dest.lat,
                   lng: dest.lng,
                   title: dest.name,
-                  subtitle: `${dest.elevationM.toLocaleString()}m`,
+                  subtitle: `${formatNumber(dest.elevationM)}m`,
                   kind: 'destination',
                 },
                 ...localBusinesses.map((b) => ({
@@ -1336,7 +1420,7 @@ export const DestinationDetailView: React.FC<{ slug: string }> = ({ slug }) => {
                       src={nd.imageUrl}
                       alt={nd.name}
                       label={nd.name}
-                      sublabel={`${nd.district ? `${nd.district} · ` : ''}${nd.region} · ${nd.elevationM.toLocaleString()}m`}
+                      sublabel={`${nd.district ? `${nd.district} · ` : ''}${nd.region} · ${formatNumber(nd.elevationM)}m`}
                       tone={pickToneForClimate(nd.climate, nd.category)}
                       className="w-full h-full object-cover"
                     />

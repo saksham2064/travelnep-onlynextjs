@@ -1,7 +1,7 @@
 import type { BillingCurrency, PlanTier, VisitorType } from '../types/index.ts';
 
-export const WELCOME_CREDITS = 50;
-export const DAILY_BONUS_CREDITS = 10;
+export const WELCOME_CREDITS = 15;
+export const DAILY_BONUS_CREDITS = 3;
 export const FREE_BUCKET_CAP = 100;
 export const PRO_MONTHLY_CREDITS = 2500;
 export const PRO_DURATION_DAYS = 30;
@@ -121,7 +121,7 @@ export interface DailyClaimResult {
 }
 
 /**
- * Pure 24h daily login credit bonus (+10 into free bucket capped at 100).
+ * Pure 24h daily login credit bonus (+3 into free bucket capped at 100).
  */
 export function computeDailyClaim(
   freeBalance: number,

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { SEED_DESTINATIONS } from '../../../data/nepalData.ts';
+import { loadLiveCatalog } from '../../../server/liveCatalogService.ts';
 import { DestinationDetailView } from '../../../views/DestinationDetailView.tsx';
 
 export function generateStaticParams() {
@@ -12,7 +13,12 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const dest = SEED_DESTINATIONS.find((d) => d.slug === slug);
+  const cleanSlug = decodeURIComponent(slug).trim().toLowerCase();
+  let dest = SEED_DESTINATIONS.find((d) => d.slug.toLowerCase() === cleanSlug);
+  if (!dest) {
+    const catalog = await loadLiveCatalog().catch(() => null);
+    dest = catalog?.destinations.find((d) => d.slug.toLowerCase() === cleanSlug);
+  }
   if (!dest) {
     return { title: 'Destination Guide' };
   }

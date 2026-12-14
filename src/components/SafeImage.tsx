@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Mountain } from 'lucide-react';
-import { safeExternalUrl } from '../data/nepalData.ts';
+import { safeImageUrl } from '../data/nepalData.ts';
 
 interface SafeImageProps {
   src?: string | null;
@@ -46,18 +46,29 @@ export const SafeImage: React.FC<SafeImageProps> = ({
   loading = 'lazy',
 }) => {
   const [failed, setFailed] = useState(false);
-  const validSrc = safeExternalUrl(src);
+  const imgRef = useRef<HTMLImageElement>(null);
+  const validSrc = safeImageUrl(src);
+  const safeAlt = (alt || label || 'Nepal Companion image').trim();
 
   useEffect(() => {
     setFailed(false);
   }, [validSrc]);
 
+  useEffect(() => {
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth === 0 && validSrc && !failed) {
+      setFailed(true);
+    }
+  }, [validSrc, failed]);
+
   if (validSrc && !failed) {
     return (
       <img
+        ref={imgRef}
         src={validSrc}
-        alt={alt}
+        alt={safeAlt}
         loading={loading}
+        decoding="async"
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
         className={className}

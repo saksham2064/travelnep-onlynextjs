@@ -1,49 +1,41 @@
 import { NextResponse } from 'next/server';
 import { SEED_DESTINATIONS } from '../data/nepalData.ts';
-import { getClientIp } from './creditService.ts';
+import {
+  checkAiRateLimit,
+  checkCommunityCommentRateLimit,
+  checkContactFeedbackRateLimit,
+  checkExpensiveAiRateLimit,
+  checkGeneralRateLimit,
+  checkMediaRateLimit,
+  checkSensitiveAuthRateLimit,
+  checkUserAiRateLimit,
+  checkUserCommunityCommentRateLimit,
+  checkUserContactFeedbackRateLimit,
+  checkUserExpensiveAiRateLimit,
+  checkUserMediaRateLimit,
+  checkUserSensitiveAuthRateLimit,
+  checkWeatherRateLimit,
+  resolveTrustedProxyMode,
+  type TrustedProxyMode,
+} from './rateLimit.ts';
 import type { Destination } from '../types/index.ts';
 
-interface RateBucket {
-  count: number;
-  resetAt: number;
-}
-
-function createRateChecker(maxRequests: number, windowMs: number) {
-  const buckets = new Map<string, RateBucket>();
-  return (req: Request): NextResponse | null => {
-    const ip = getClientIp(req);
-    const now = Date.now();
-    if (buckets.size > 3000) {
-      for (const [k, v] of buckets.entries()) {
-        if (v.resetAt <= now) buckets.delete(k);
-      }
-    }
-    const existing = buckets.get(ip);
-    if (!existing || existing.resetAt <= now) {
-      buckets.set(ip, { count: 1, resetAt: now + windowMs });
-      return null;
-    }
-    if (existing.count >= maxRequests) {
-      return NextResponse.json(
-        {
-          error: 'Too many requests. Please wait a moment before trying again.',
-          code: 'RATE_LIMITED',
-        },
-        {
-          status: 429,
-          headers: {
-            'Retry-After': String(Math.ceil((existing.resetAt - now) / 1000)),
-          },
-        }
-      );
-    }
-    existing.count += 1;
-    return null;
-  };
-}
-
-export const checkGeneralRateLimit = createRateChecker(120, 60_000);
-export const checkAiRateLimit = createRateChecker(20, 60_000);
+export {
+  checkAiRateLimit,
+  checkCommunityCommentRateLimit,
+  checkContactFeedbackRateLimit,
+  checkExpensiveAiRateLimit,
+  checkGeneralRateLimit,
+  checkMediaRateLimit,
+  checkSensitiveAuthRateLimit,
+  checkUserAiRateLimit,
+  checkUserCommunityCommentRateLimit,
+  checkUserContactFeedbackRateLimit,
+  checkUserExpensiveAiRateLimit,
+  checkUserMediaRateLimit,
+  checkUserSensitiveAuthRateLimit,
+  checkWeatherRateLimit,
+};
 
 const MAX_BODY_BYTES = 512 * 1024;
 
@@ -83,10 +75,15 @@ export function extractReferencedSlugs(
   const hits: string[] = [];
   for (const d of catalog) {
     const keyPart = d.name.toLowerCase().split('&')[0].trim();
+    const altHit = (d.alternateNames ?? []).some((alt) => {
+      const clean = alt.trim().toLowerCase();
+      return clean.length >= 4 && lower.includes(clean);
+    });
     if (
-      lower.includes(d.slug) ||
+      lower.includes(d.slug.toLowerCase()) ||
       lower.includes(d.name.toLowerCase()) ||
-      (keyPart.length >= 4 && lower.includes(keyPart))
+      (keyPart.length >= 4 && lower.includes(keyPart)) ||
+      altHit
     ) {
       hits.push(d.slug);
     }
@@ -94,19 +91,25 @@ export function extractReferencedSlugs(
   return Array.from(new Set(hits)).slice(0, 6);
 }
 
-export function getHeaderCountry(req: Request): string {
-  const candidates = [
-    req.headers.get('cf-ipcountry'),
-    req.headers.get('x-vercel-ip-country'),
-    req.headers.get('x-appengine-country'),
-    req.headers.get('x-country-code'),
-  ];
-  for (const c of candidates) {
-    if (typeof c === 'string' && c.trim().length === 2) {
-      return c.trim().toUpperCase();
-    }
+export function getHeaderCountry(
+  req: Request,
+  mode: TrustedProxyMode = resolveTrustedProxyMode()
+): string {
+  let raw: string | null = null;
+  if (mode === 'vercel') {
+    raw = req.headers.get('x-vercel-ip-country');
+  } else if (mode === 'cloudflare') {
+    raw = req.headers.get('cf-ipcountry');
+  } else if (mode === 'cloudrun') {
+    raw = req.headers.get('x-appengine-country');
   }
-  return '';
+
+  if (typeof raw !== 'string') return '';
+  const code = raw.trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(code) || code === 'XX' || code === 'T1') {
+    return '';
+  }
+  return code;
 }
 
 export function buildDateSequence(startDate: string, count: number): string[] {

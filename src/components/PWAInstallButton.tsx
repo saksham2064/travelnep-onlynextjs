@@ -41,7 +41,7 @@ export const PWAInstallButton: React.FC<{ variant?: 'footer' | 'card' }> = ({
         }
       >
         <Download className="w-3.5 h-3.5" />
-        {isIOS ? 'Install on iOS' : 'Install offline app'}
+        {isIOS ? 'Install on iOS' : 'Install app'}
       </button>
 
       {showGuide && (
@@ -64,13 +64,12 @@ export const PWAInstallButton: React.FC<{ variant?: 'footer' | 'card' }> = ({
               <ol className="text-sm text-slate-600 space-y-2 list-decimal pl-5">
                 <li>Tap the <strong>Share</strong> button in your Safari toolbar.</li>
                 <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>
-                <li>Open <strong>NepalGuide</strong> directly on mountain trails.</li>
+                <li>Open <strong>Nepal Companion</strong> directly on your device.</li>
               </ol>
             ) : (
               <p className="text-sm text-slate-600 leading-relaxed">
                 Open your browser menu and select <strong>Install app</strong> or{' '}
-                <strong>Add to Home Screen</strong>. Your cached destinations and trips stay
-                accessible offline via IndexedDB.
+                <strong>Add to Home Screen</strong> to install Nepal Companion directly on your device.
               </p>
             )}
             <button

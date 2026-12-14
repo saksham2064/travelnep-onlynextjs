@@ -1,8 +1,7 @@
-const CACHE_NAME = 'nepal-companion-shell-v1';
-const IMAGE_CACHE = 'nepal-companion-images-v1';
+const CACHE_NAME = 'nepal-companion-shell-v2';
+const IMAGE_CACHE = 'nepal-companion-images-v2';
 const SHELL_URLS = [
   '/',
-  '/offline',
   '/icon.svg',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
@@ -70,7 +69,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for HTML navigations with cache fallback
+  // Network-first for HTML navigations with clean shell fallback
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req)
@@ -84,8 +83,12 @@ self.addEventListener('fetch', (event) => {
         .catch(async () => {
           const cached = await caches.match(req);
           if (cached) return cached;
-          const offline = await caches.match('/offline');
-          return offline || caches.match('/');
+          const rootShell = await caches.match('/');
+          if (rootShell) return rootShell;
+          return new Response(
+            '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Nepal Companion</title></head><body style="font-family:system-ui,sans-serif;padding:2rem;max-width:34rem;margin:auto;color:#0f172a"><h1>You appear to be offline</h1><p>Reconnect to the internet and reload Nepal Companion to continue.</p></body></html>',
+            { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+          );
         })
     );
     return;

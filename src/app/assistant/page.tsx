@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import { AssistantView } from '../../views/AssistantView.tsx';
 
 export const metadata: Metadata = {
-  title: 'AI Travel Assistant',
-  description: 'Streaming Nepal travel advisor grounded in curated destinations and powered by Gemini AI.',
+  title: 'Travel Assistance',
+  description: 'AI-powered Nepal travel assistance grounded in curated destinations.',
 };
 
 export default async function AssistantPage({

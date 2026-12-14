@@ -52,6 +52,7 @@
         "description": { "type": "string", "maxLength": 4000 },
         "imageUrl": { "type": "string", "maxLength": 1000 },
         "imagePublicId": { "type": "string", "maxLength": 300 },
+        "imageSource": { "type": "string", "maxLength": 200 },
         "lat": { "type": "number" },
         "lng": { "type": "number" },
         "elevationM": { "type": "integer" },
@@ -73,7 +74,35 @@
         "featured": { "type": "boolean" },
         "sourceName": { "type": "string", "maxLength": 160 },
         "lastVerifiedAt": { "type": "string", "maxLength": 40 },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "province": { "type": "string", "maxLength": 80 },
+        "district": { "type": "string", "maxLength": 80 },
+        "municipality": { "type": "string", "maxLength": 120 },
+        "alternateNames": { "type": "array" },
+        "tagline": { "type": "string", "maxLength": 360 },
+        "detailedIntroduction": { "type": "string", "maxLength": 4000 },
+        "whatMakesItSpecial": { "type": "string", "maxLength": 1500 },
+        "whyTravelersVisit": { "type": "string", "maxLength": 1500 },
+        "landscapeGeography": { "type": "string", "maxLength": 1500 },
+        "culturalSignificance": { "type": "string", "maxLength": 1500 },
+        "highlights": { "type": "array" },
+        "attractions": { "type": "array" },
+        "nearbyAttractions": { "type": "array" },
+        "activities": { "type": "array" },
+        "photographySpots": { "type": "array" },
+        "viewpoints": { "type": "array" },
+        "adventureActivities": { "type": "array" },
+        "culturalExperiences": { "type": "array" },
+        "localFood": { "type": "array" },
+        "wildlifeNature": { "type": "array" },
+        "familyActivities": { "type": "array" },
+        "budgetBreakdown": { "type": "object" },
+        "accessInfo": { "type": "object" },
+        "practicalGuide": { "type": "object" },
+        "recommendedCombinations": { "type": "array" },
+        "suggestedRoute": { "type": "string", "maxLength": 1000 },
+        "verificationStatus": { "type": "string", "enum": ["baseline_survey", "partially_verified", "needs_field_verification", "verified"] },
+        "sources": { "type": "array" }
       },
       "required": ["slug", "name", "region", "category", "climate", "shortDescription", "description", "imageUrl", "lat", "lng", "elevationM", "budgetTier", "minDailyNpr", "maxDailyNpr", "recommendedDays", "visitDurationLabel", "difficulty", "bestMonths", "tags", "thingsToDo", "howToReach", "travelRequirements", "entryFeeNote", "nearbySlugs", "rating", "popularityScore", "featured", "sourceName", "lastVerifiedAt"]
     },
@@ -223,10 +252,27 @@
         "last_daily_claim": { "type": "string", "format": "date-time" },
         "subscription_expires_at": { "type": "string", "format": "date-time" },
         "payment_provider": { "type": "string", "enum": ["none", "qr_manual"] },
+        "last_tx_id": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["user_id", "plan_tier", "region_currency", "free_credits_balance", "paid_credits_balance", "credits_balance", "last_daily_claim", "subscription_expires_at", "payment_provider", "createdAt", "updatedAt"]
+    },
+    "CreditReservation": {
+      "title": "CreditReservation",
+      "description": "Idempotent credit reservation record linked to atomic wallet debit/refund transitions.",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cost": { "type": "integer", "enum": [1, 3, 5] },
+        "from_free": { "type": "integer" },
+        "from_paid": { "type": "integer" },
+        "status": { "type": "string", "enum": ["reserved", "settled", "refunded"] },
+        "feature": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["user_id", "cost", "from_free", "from_paid", "status", "feature", "createdAt", "updatedAt"]
     },
     "ProUpgradeRequest": {
       "title": "ProUpgradeRequest",
@@ -260,6 +306,80 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["owner_id", "title", "system_note", "starter_text", "createdAt", "updatedAt"]
+    },
+    "TravelStory": {
+      "title": "TravelStory",
+      "description": "Published or draft editorial travel story and destination guide.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 2, "maxLength": 120, "pattern": "^[a-z0-9\\-]+$" },
+        "title": { "type": "string", "minLength": 5, "maxLength": 180 },
+        "excerpt": { "type": "string", "minLength": 15, "maxLength": 400 },
+        "coverImageUrl": { "type": "string", "maxLength": 1000 },
+        "coverImagePublicId": { "type": "string", "maxLength": 300 },
+        "coverImageAlt": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "destinationSlug": { "type": "string", "maxLength": 120 },
+        "destinationName": { "type": "string", "maxLength": 140 },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "readingTimeLabel": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "publishedAt": { "type": "string", "minLength": 10, "maxLength": 20 },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "bodyText": { "type": "string", "minLength": 60, "maxLength": 24000 },
+        "verificationNotice": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "title", "excerpt", "coverImageUrl", "coverImageAlt", "category", "authorName", "readingTimeLabel", "publishedAt", "status", "bodyText", "createdAt", "updatedAt"]
+    },
+    "StoryComment": {
+      "title": "StoryComment",
+      "description": "Authenticated user comment on a published Travel Story.",
+      "type": "object",
+      "properties": {
+        "storySlug": { "type": "string", "minLength": 2, "maxLength": 120, "pattern": "^[a-z0-9\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "content": { "type": "string", "minLength": 3, "maxLength": 1500 },
+        "moderationStatus": { "type": "string", "enum": ["approved", "hidden", "removed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["storySlug", "authorId", "authorName", "content", "moderationStatus", "createdAt", "updatedAt"]
+    },
+    "ContactRequest": {
+      "title": "ContactRequest",
+      "description": "Private Contact Us inquiry readable and manageable only by admins.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 200 },
+        "subject": { "type": "string", "minLength": 3, "maxLength": 150 },
+        "message": { "type": "string", "minLength": 10, "maxLength": 3000 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["new", "reviewed", "archived"] },
+        "adminNotes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "subject", "message", "status", "adminNotes", "createdAt", "updatedAt"]
+    },
+    "FeedbackSubmission": {
+      "title": "FeedbackSubmission",
+      "description": "Private user product or content feedback readable and triaged only by admins.",
+      "type": "object",
+      "properties": {
+        "feedbackType": { "type": "string", "enum": ["Bug Report", "Feature Suggestion", "Travel Information Correction", "General Feedback"] },
+        "message": { "type": "string", "minLength": 10, "maxLength": 3000 },
+        "email": { "type": "string", "maxLength": 200 },
+        "pageReference": { "type": "string", "maxLength": 200 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["New", "Reviewing", "Resolved"] },
+        "adminNotes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["feedbackType", "message", "email", "pageReference", "status", "adminNotes", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -303,6 +423,10 @@
       "schema": { "$ref": "#/entities/UserWallet" },
       "description": "Isolated AI credit balances and Pro subscription state."
     },
+    "/user_wallets/{userId}/reservations/{reservationId}": {
+      "schema": { "$ref": "#/entities/CreditReservation" },
+      "description": "Idempotent credit reservations and terminal settlement/refund states."
+    },
     "/pro_upgrade_requests/{requestId}": {
       "schema": { "$ref": "#/entities/ProUpgradeRequest" },
       "description": "Manual QR payment upgrade references awaiting admin verification."
@@ -310,6 +434,22 @@
     "/custom_prompts/{promptId}": {
       "schema": { "$ref": "#/entities/CustomPrompt" },
       "description": "Pro-only custom travel assistant prompts and personas."
+    },
+    "/stories/{storyId}": {
+      "schema": { "$ref": "#/entities/TravelStory" },
+      "description": "Editorial travel stories and guides (published public read, admin write)."
+    },
+    "/story_comments/{commentId}": {
+      "schema": { "$ref": "#/entities/StoryComment" },
+      "description": "Travel story comments (approved public read, verified-user create, admin moderation)."
+    },
+    "/contact_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/ContactRequest" },
+      "description": "Private Contact Us submissions (validated create, admin-only read/triage/delete)."
+    },
+    "/feedback_submissions/{feedbackId}": {
+      "schema": { "$ref": "#/entities/FeedbackSubmission" },
+      "description": "Private user feedback submissions (validated create, admin-only read/triage/delete)."
     }
   }
 }

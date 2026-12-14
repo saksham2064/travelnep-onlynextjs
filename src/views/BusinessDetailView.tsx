@@ -23,7 +23,7 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
-import { formatCurrency, safeExternalUrl } from '../data/nepalData.ts';
+import { formatCurrency, safeExternalHttpUrl } from '../data/nepalData.ts';
 import { useApp } from '../context/AppContext.tsx';
 import { NepalMap } from '../components/NepalMap.tsx';
 import { pickToneForClimate, SafeImage } from '../components/SafeImage.tsx';
@@ -149,7 +149,7 @@ export const BusinessDetailView: React.FC<{ id: string }> = ({ id }) => {
     );
   }
 
-  const safeBook = safeExternalUrl(biz.bookingUrl);
+  const safeBook = safeExternalHttpUrl(biz.bookingUrl);
   const cleanWa = biz.whatsapp.replace(/[^0-9]/g, '');
   const osmUrl = `https://www.openstreetmap.org/?mlat=${encodeURIComponent(biz.lat.toFixed(5))}&mlon=${encodeURIComponent(biz.lng.toFixed(5))}#map=15/${encodeURIComponent(biz.lat.toFixed(5))}/${encodeURIComponent(biz.lng.toFixed(5))}`;
 
@@ -227,7 +227,11 @@ export const BusinessDetailView: React.FC<{ id: string }> = ({ id }) => {
 
   const handleReportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user && navigator.onLine) {
+    if (!user) {
+      if (!navigator.onLine) {
+        showToast('Sign in with Google while online before submitting reports.', 'warning');
+        return;
+      }
       await signInWithGoogle();
       return;
     }

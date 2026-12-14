@@ -5,7 +5,6 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
-  Download,
   FileDown,
   FileText,
   Loader2,
@@ -53,7 +52,6 @@ export const PlannerView: React.FC<{ addSlug?: string }> = ({ addSlug }) => {
     trips,
     saveTrip,
     deleteTrip,
-    saveTripOffline,
     setActivePlannerTrip,
     user,
     signInWithGoogle,
@@ -384,7 +382,11 @@ export const PlannerView: React.FC<{ addSlug?: string }> = ({ addSlug }) => {
   };
 
   const handleSaveCloud = async () => {
-    if (!user && navigator.onLine) {
+    if (!user) {
+      if (!navigator.onLine) {
+        showToast('Sign in with Google while online before saving cloud trips.', 'warning');
+        return;
+      }
       await signInWithGoogle();
       return;
     }
@@ -497,13 +499,6 @@ export const PlannerView: React.FC<{ addSlug?: string }> = ({ addSlug }) => {
             <FileDown className="w-3.5 h-3.5" />
             Export PDF
             {!isPro && <span className="text-[10px] font-mono-num text-red-700 font-semibold">PRO</span>}
-          </button>
-          <button
-            type="button"
-            onClick={() => void saveTripOffline(currentTripSnapshot)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white border border-slate-200 hover:bg-slate-50 rounded-lg text-slate-800 whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5 text-teal-700" /> Save offline
           </button>
           <button
             type="button"
@@ -848,7 +843,7 @@ export const PlannerView: React.FC<{ addSlug?: string }> = ({ addSlug }) => {
                 }
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg whitespace-nowrap"
               >
-                <MessageSquare className="w-3.5 h-3.5" /> Ask Assistant
+                <MessageSquare className="w-3.5 h-3.5" /> Ask Travel Assistance
               </button>
               <button
                 type="button"

@@ -1,11 +1,5 @@
-import type { Metadata } from 'next';
-import { OfflineView } from '../../views/OfflineView.tsx';
-
-export const metadata: Metadata = {
-  title: 'Offline Vault',
-  description: 'Access cached Nepal destination guides, itineraries, emergency numbers, and trail checklists offline.',
-};
+import { redirect } from 'next/navigation';
 
 export default function OfflinePage() {
-  return <OfflineView />;
+  redirect('/');
 }

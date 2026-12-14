@@ -15,7 +15,7 @@ import {
 import { useApp } from '../context/AppContext.tsx';
 import { CloudinaryImageUploader } from '../components/CloudinaryImageUploader.tsx';
 import { SafeImage } from '../components/SafeImage.tsx';
-import { formatCurrency } from '../data/nepalData.ts';
+import { formatCurrency, safeExternalHttpUrl, safeImageUrl } from '../data/nepalData.ts';
 import type { Business, BusinessCategory, BusinessPriceRange } from '../types/index.ts';
 
 const CATEGORIES: BusinessCategory[] = [
@@ -207,8 +207,17 @@ export const BusinessPortalView: React.FC = () => {
       return;
     }
 
-    if (form.bookingUrl.trim() && !/^https?:\/\//i.test(form.bookingUrl.trim())) {
-      setFormError('Booking URL must start with http:// or https://.');
+    const rawBookingUrl = form.bookingUrl.trim();
+    const safeBooking = rawBookingUrl ? safeExternalHttpUrl(rawBookingUrl) : '';
+    if (rawBookingUrl && !safeBooking) {
+      setFormError('Booking URL must be a valid https:// or http:// URL without embedded credentials.');
+      return;
+    }
+
+    const rawImageUrl = form.imageUrl.trim();
+    const safeImage = rawImageUrl ? safeImageUrl(rawImageUrl) : '';
+    if (rawImageUrl && !safeImage) {
+      setFormError('Image URL must be an https://, http://, or /images/... path.');
       return;
     }
 
@@ -223,14 +232,14 @@ export const BusinessPortalView: React.FC = () => {
       maxPriceNpr: maxP,
       contactPhone: form.contactPhone.trim(),
       whatsapp: form.whatsapp.trim(),
-      bookingUrl: form.bookingUrl.trim(),
+      bookingUrl: safeBooking ?? '',
       bookingInstructions: form.bookingInstructions.trim(),
       openingHours: form.openingHours.trim(),
       facilities: splitCsv(form.facilities),
       services: splitCsv(form.services),
       lat,
       lng,
-      imageUrl: form.imageUrl.trim(),
+      imageUrl: safeImage ?? '',
       imagePublicId: form.imagePublicId.trim() || undefined,
       availabilityNote: form.availabilityNote.trim(),
     };

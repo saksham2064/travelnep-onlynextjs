@@ -1,6 +1,6 @@
 /**
  * Upload local seed destination photography and the sample Pro payment QR
- * to Cloudinary. Requires VITE_CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY,
+ * to Cloudinary. Requires NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY,
  * and CLOUDINARY_API_SECRET in your environment.
  *
  * Usage: npx tsx scripts/upload-seed-to-cloudinary.ts
@@ -10,12 +10,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { v2 as cloudinary } from 'cloudinary';
 
-const cloudName = process.env.VITE_CLOUDINARY_CLOUD_NAME || process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
+const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME || process.env.VITE_CLOUDINARY_CLOUD_NAME;
 const apiKey = process.env.CLOUDINARY_API_KEY;
 const apiSecret = process.env.CLOUDINARY_API_SECRET;
 
 if (!cloudName || !apiKey || !apiSecret) {
-  console.error('Missing Cloudinary environment variables. Configure VITE_CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET.');
+  console.error('Missing Cloudinary environment variables. Configure NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET.');
   process.exit(1);
 }
 

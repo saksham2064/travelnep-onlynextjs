@@ -11,15 +11,19 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Star,
-  WifiOff,
   X,
 } from 'lucide-react';
 import {
   calculateTransparentCostEstimate,
+  compareStringsDeterministic,
   formatCurrency,
+  formatNumber,
+  getNepalCurrentMonth,
   HERO_IMAGE_URL,
+  MONTHS_SHORT,
   QUICK_SEARCH_KEYWORDS,
   searchAndRankDestinations,
+  type MonthShort,
 } from '../data/nepalData.ts';
 import { useApp } from '../context/AppContext.tsx';
 import { DestinationCard } from '../components/DestinationCard.tsx';
@@ -44,7 +48,6 @@ const HERO_ROTATING_PHRASES = [
   'low-cost adventures',
 ] as const;
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 const MONTH_FULL: Record<string, string> = {
   Jan: 'January',
   Feb: 'February',
@@ -138,7 +141,7 @@ const TRAVEL_STYLES: Array<{
 const DURATION_OPTIONS = [3, 5, 7, 10] as const;
 const TRAVELER_OPTIONS = [1, 2, 4] as const;
 
-export const HomeView: React.FC = () => {
+export const HomeView: React.FC<{ initialMonth?: MonthShort }> = ({ initialMonth }) => {
   const {
     destinations,
     businesses,
@@ -167,18 +170,17 @@ export const HomeView: React.FC = () => {
   const [onboardingExpanded, setOnboardingExpanded] = useState(false);
   const [dismissedOnboarding, setDismissedOnboarding] = useState(false);
 
-  // Hydration-safe current month (fixed default for SSR, synced on mount)
-  const [currentMonth, setCurrentMonth] = useState<string>('Dec');
+  // Deterministic Nepal month shared between server prop and client initial render (no mount flash)
+  const currentMonth: MonthShort =
+    initialMonth && MONTHS_SHORT.includes(initialMonth)
+      ? initialMonth
+      : getNepalCurrentMonth();
 
   // Quick budget estimator state
   const [estSlug, setEstSlug] = useState<string>(() => destinations[0]?.slug || 'pokhara-phewa-lake');
   const [estDays, setEstDays] = useState<number>(5);
   const [estTravelers, setEstTravelers] = useState<number>(2);
   const [estTier, setEstTier] = useState<BudgetTier>('mid-range');
-
-  useEffect(() => {
-    setCurrentMonth(MONTHS[new Date().getMonth()] ?? 'Dec');
-  }, []);
 
   useEffect(() => {
     if (phrasePaused) return;
@@ -236,11 +238,11 @@ export const HomeView: React.FC = () => {
     }
     return Array.from(map.entries())
       .map(([name, meta]) => ({ name, ...meta }))
-      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+      .sort((a, b) => b.count - a.count || compareStringsDeterministic(a.name, b.name));
   }, [destinations]);
 
   const regions = useMemo(
-    () => regionSummaries.map((r) => r.name).sort(),
+    () => regionSummaries.map((r) => r.name).sort(compareStringsDeterministic),
     [regionSummaries]
   );
 
@@ -438,7 +440,7 @@ export const HomeView: React.FC = () => {
           {/* Subtle top geographic caption row */}
           <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-200/95">
             <p className="font-medium tracking-wide">
-              Curated Nepal Catalog · Live Open-Meteo Forecasts · Offline Trail Vault
+              Curated Nepal Catalog · Live Open-Meteo Forecasts · Travel Assistance
             </p>
             <p className="hidden md:block font-mono-num text-[11px] text-white/75 tracking-wide">
               Annapurna &amp; Machapuchare · Dawn
@@ -489,8 +491,7 @@ export const HomeView: React.FC = () => {
               Explore <span className="font-mono-num text-white font-medium">{destinations.length}</span>{' '}
               verified regions across{' '}
               <span className="font-mono-num text-white font-medium">{regions.length}</span>{' '}
-              provinces, compare transparent budgets, build grounded multi-day itineraries, and
-              carry your maps and notes offline.
+              provinces, compare transparent budgets, and build grounded multi-day itineraries.
             </p>
 
             {/* Elevated Multi-Field Search Bar (preserves instant one-word search + Explore button) */}
@@ -582,7 +583,7 @@ export const HomeView: React.FC = () => {
               {/* Live Instant-Match Autocomplete Dropdown */}
               {suggestionsOpen && query.trim().length > 0 && (
                 <div
-                  role="listbox"
+                  role="region"
                   aria-label="Matching destinations"
                   className="absolute left-0 right-0 mt-2 bg-white text-slate-900 border border-slate-200 rounded-xl shadow-2xl overflow-hidden z-40"
                 >
@@ -612,7 +613,7 @@ export const HomeView: React.FC = () => {
                             }}
                             className="w-full px-4 py-2.5 flex items-center gap-3.5 text-left hover:bg-slate-50 transition-colors"
                           >
-                            <div className="w-11 h-11 rounded-lg overflow-hidden bg-slate-100 shrink-0">
+                            <span className="block w-11 h-11 rounded-lg overflow-hidden bg-slate-100 shrink-0">
                               <SafeImage
                                 src={d.imageUrl}
                                 alt={d.name}
@@ -620,14 +621,16 @@ export const HomeView: React.FC = () => {
                                 tone={pickToneForClimate(d.climate, d.category)}
                                 className="w-full h-full object-cover"
                               />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <p className="text-sm font-semibold text-slate-900 truncate">{d.name}</p>
-                              <p className="text-xs text-slate-500 truncate">
+                            </span>
+                            <span className="block min-w-0 flex-1">
+                              <span className="block text-sm font-semibold text-slate-900 truncate">
+                                {d.name}
+                              </span>
+                              <span className="block text-xs text-slate-500 truncate">
                                 {d.region} · {d.category} ·{' '}
-                                <span className="font-mono-num">{d.elevationM.toLocaleString()}m</span>
-                              </p>
-                            </div>
+                                <span className="font-mono-num">{formatNumber(d.elevationM)}m</span>
+                              </span>
+                            </span>
                             <span className="text-xs font-mono-num text-slate-700 whitespace-nowrap shrink-0">
                               {formatCurrency(d.minDailyNpr, 'NPR')}+/day
                             </span>
@@ -689,7 +692,7 @@ export const HomeView: React.FC = () => {
                 className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-100 hover:text-white bg-slate-950/35 hover:bg-slate-950/60 border border-white/20 rounded-lg transition-colors whitespace-nowrap min-h-[38px]"
               >
                 <MessageSquare className="w-3.5 h-3.5" />
-                Ask AI Assistant
+                Ask Travel Assistance
               </button>
             </div>
           </div>
@@ -710,11 +713,11 @@ export const HomeView: React.FC = () => {
                 verified local partners
               </span>
               <span>
-                <strong className="font-mono-num font-semibold text-white">50 cr</strong> free
+                <strong className="font-mono-num font-semibold text-white">15 cr</strong> free
                 welcome AI
               </span>
               <span className="hidden md:inline">
-                <strong className="font-mono-num font-semibold text-teal-300">+10 cr</strong> daily
+                <strong className="font-mono-num font-semibold text-teal-300">+3 cr</strong> daily
                 login bonus
               </span>
             </div>
@@ -965,19 +968,22 @@ export const HomeView: React.FC = () => {
                   onClick={() => navigate({ page: 'explore', region: reg.name })}
                   className="group bg-white border border-slate-200 hover:border-slate-300 hover:shadow-[0_6px_20px_-14px_rgba(15,23,42,0.16)] rounded-xl p-4 text-left transition-[border-color,box-shadow] duration-200 flex flex-col justify-between"
                 >
-                  <div className="flex items-start justify-between gap-2">
+                  <span className="flex items-start justify-between gap-2 w-full">
                     <span className="font-display text-base font-semibold text-slate-900 group-hover:text-red-700 transition-colors">
                       {reg.name}
                     </span>
-                    <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-red-700 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
-                  </div>
-                  <p className="text-xs text-slate-500 mt-2.5 font-mono-num">
+                    <ArrowRight
+                      aria-hidden="true"
+                      className="w-3.5 h-3.5 text-slate-400 group-hover:text-red-700 group-hover:translate-x-0.5 transition-all shrink-0 mt-1"
+                    />
+                  </span>
+                  <span className="block text-xs text-slate-500 mt-2.5 font-mono-num">
                     {reg.count} {reg.count === 1 ? 'place' : 'places'} · up to{' '}
-                    {reg.maxElev.toLocaleString()}m
-                  </p>
-                  <p className="text-[11px] text-slate-600 mt-0.5 font-mono-num">
+                    {formatNumber(reg.maxElev)}m
+                  </span>
+                  <span className="block text-[11px] text-slate-600 mt-0.5 font-mono-num">
                     From {formatCurrency(reg.minDaily, 'NPR')}/day
-                  </p>
+                  </span>
                 </button>
               ))}
             </div>
@@ -1002,11 +1008,9 @@ export const HomeView: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mt-7">
             {curatedCollections.map((col) => (
-              <button
+              <article
                 key={col.id}
-                type="button"
-                onClick={col.onOpen}
-                className="group relative aspect-[4/3] sm:aspect-square rounded-xl overflow-hidden bg-slate-900 text-left block border border-slate-200/80"
+                className="group relative aspect-[4/3] sm:aspect-square rounded-xl overflow-hidden bg-slate-900 text-left block border border-slate-200/80 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-red-700 has-[:focus-visible]:ring-offset-2"
               >
                 {col.cover && (
                   <SafeImage
@@ -1017,8 +1021,8 @@ export const HomeView: React.FC = () => {
                     className="w-full h-full object-cover group-hover:scale-[1.04] transition-transform duration-300 ease-out"
                   />
                 )}
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/92 via-slate-950/38 to-slate-950/10" />
-                <div className="absolute inset-x-0 bottom-0 p-5 text-white">
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/92 via-slate-950/38 to-slate-950/10 pointer-events-none" />
+                <div className="absolute inset-x-0 bottom-0 p-5 text-white pointer-events-none">
                   <p className="font-mono-num text-[11px] font-medium text-slate-200 tracking-wide">
                     {col.count} {col.count === 1 ? 'destination' : 'destinations'}
                   </p>
@@ -1030,10 +1034,16 @@ export const HomeView: React.FC = () => {
                   </p>
                   <span className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-white/95 group-hover:translate-x-0.5 transition-transform">
                     Explore collection
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    <ArrowRight aria-hidden="true" className="w-3.5 h-3.5" />
                   </span>
                 </div>
-              </button>
+                <button
+                  type="button"
+                  onClick={col.onOpen}
+                  aria-label={`${col.title} — ${col.count} ${col.count === 1 ? 'destination' : 'destinations'}`}
+                  className="absolute inset-0 z-10 w-full h-full cursor-pointer rounded-xl focus:outline-none"
+                />
+              </article>
             ))}
           </div>
         </section>
@@ -1044,11 +1054,11 @@ export const HomeView: React.FC = () => {
           className="bg-slate-900 text-white rounded-2xl overflow-hidden border border-slate-800"
         >
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 p-6 sm:p-10 lg:p-12 items-stretch">
-            {/* Left column: Staged AI Trip Architecture & Gemini AI */}
+            {/* Left column: Staged Trip Architecture & Travel Assistance */}
             <div className="lg:col-span-6 flex flex-col justify-between">
               <div>
                 <p className="text-xs font-medium text-teal-300 tracking-wide">
-                  Staged AI Trip Architecture · Powered by Gemini AI
+                  Staged Trip Architecture · AI-Powered Travel Assistance
                 </p>
                 <h2
                   id="home-planner-heading"
@@ -1063,22 +1073,22 @@ export const HomeView: React.FC = () => {
                 </p>
 
                 <p className="text-xs text-slate-400 mt-3 leading-relaxed max-w-xl">
-                  Stream grounded answers powered by Gemini AI with live catalog verification,
+                  Stream grounded answers powered by Travel Assistance with live catalog verification,
                   transparent NPR cost tables, and optional Pro priority reasoning.
                 </p>
 
                 <dl className="mt-7 pt-6 border-t border-white/10 grid grid-cols-3 gap-4 text-xs">
                   <div>
-                    <dt className="text-slate-400">Standard AI</dt>
+                    <dt className="text-slate-400">Standard Assistant</dt>
                     <dd className="font-mono-num text-lg font-semibold text-teal-300 mt-0.5">1 cr</dd>
                   </div>
                   <div>
                     <dt className="text-slate-400">Welcome bonus</dt>
-                    <dd className="font-mono-num text-lg font-semibold text-white mt-0.5">50 cr</dd>
+                    <dd className="font-mono-num text-lg font-semibold text-white mt-0.5">15 cr</dd>
                   </div>
                   <div>
                     <dt className="text-slate-400">Up to 100 free</dt>
-                    <dd className="font-mono-num text-lg font-semibold text-white mt-0.5">+10/day</dd>
+                    <dd className="font-mono-num text-lg font-semibold text-white mt-0.5">+3/day</dd>
                   </div>
                 </dl>
               </div>
@@ -1098,7 +1108,7 @@ export const HomeView: React.FC = () => {
                   className="inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-medium text-white border border-white/25 hover:bg-white/10 rounded-lg transition-colors whitespace-nowrap min-h-[42px]"
                 >
                   <MessageSquare className="w-4 h-4" />
-                  Start AI Assistant
+                  Ask Travel Assistance
                 </button>
               </div>
             </div>
@@ -1267,7 +1277,10 @@ export const HomeView: React.FC = () => {
           <div className="lg:col-span-7">
             <div className="flex items-end justify-between gap-4 pb-4 border-b border-slate-200">
               <div>
-                <h2 className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-slate-900">
+                <h2
+                  id="home-partners-heading"
+                  className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-slate-900"
+                >
                   Verified local partners
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
@@ -1301,11 +1314,9 @@ export const HomeView: React.FC = () => {
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-5">
                 {verifiedBusinesses.map((biz) => (
-                  <button
+                  <article
                     key={biz.id}
-                    type="button"
-                    onClick={() => navigate({ page: 'businessDetail', id: biz.id })}
-                    className="group bg-white border border-slate-200 rounded-xl overflow-hidden text-left flex flex-col hover:border-slate-300 hover:shadow-[0_8px_22px_-14px_rgba(15,23,42,0.14)] transition-[border-color,box-shadow] duration-200"
+                    className="group relative bg-white border border-slate-200 rounded-xl overflow-hidden text-left flex flex-col hover:border-slate-300 hover:shadow-[0_8px_22px_-14px_rgba(15,23,42,0.14)] transition-[border-color,box-shadow] duration-200 cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-red-700 has-[:focus-visible]:ring-offset-2"
                   >
                     <div className="aspect-[16/9] w-full bg-slate-100 overflow-hidden">
                       <SafeImage
@@ -1323,12 +1334,18 @@ export const HomeView: React.FC = () => {
                             {biz.category} · {biz.region}
                           </span>
                           <span className="inline-flex items-center gap-1 text-teal-700 font-medium shrink-0">
-                            <ShieldCheck className="w-3.5 h-3.5" />
+                            <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" />
                             Verified
                           </span>
                         </div>
                         <h3 className="font-display text-base font-semibold text-slate-900 mt-1 group-hover:text-red-700 transition-colors leading-snug">
-                          {biz.name}
+                          <button
+                            type="button"
+                            onClick={() => navigate({ page: 'businessDetail', id: biz.id })}
+                            className="text-left focus:outline-none after:content-[''] after:absolute after:inset-0 after:cursor-pointer"
+                          >
+                            {biz.name}
+                          </button>
                         </h3>
                         <p className="text-xs text-slate-600 mt-1.5 line-clamp-2 leading-relaxed">
                           {biz.description}
@@ -1340,13 +1357,13 @@ export const HomeView: React.FC = () => {
                         </span>
                         {typeof biz.rating === 'number' && (
                           <span className="inline-flex items-center gap-1 font-mono-num text-slate-700">
-                            <Star className="w-3 h-3 text-amber-500 fill-amber-500" />
+                            <Star aria-hidden="true" className="w-3 h-3 text-amber-500 fill-amber-500" />
                             {biz.rating.toFixed(1)}
                           </span>
                         )}
                       </div>
                     </div>
-                  </button>
+                  </article>
                 ))}
               </div>
             )}
@@ -1363,14 +1380,6 @@ export const HomeView: React.FC = () => {
                   Recent condition updates across key routes and checkpoints.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => navigate({ page: 'offline' })}
-                className="inline-flex items-center gap-1 text-xs sm:text-sm font-medium text-slate-700 hover:text-slate-900 whitespace-nowrap shrink-0"
-              >
-                Offline vault
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
             </div>
 
             <div className="mt-5 bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
@@ -1412,25 +1421,6 @@ export const HomeView: React.FC = () => {
                   );
                 })
               )}
-
-              <div className="p-4 sm:p-5 bg-slate-50/70 rounded-b-xl flex items-center justify-between gap-3">
-                <div className="flex items-start gap-2.5 min-w-0">
-                  <WifiOff className="w-4 h-4 text-teal-700 mt-0.5 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-slate-900">Manage Offline Vault</p>
-                    <p className="text-[11px] text-slate-600 mt-0.5">
-                      Cache destination guides, forecasts, and trips locally in IndexedDB.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => navigate({ page: 'offline' })}
-                  className="px-3 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap shrink-0"
-                >
-                  Open Vault
-                </button>
-              </div>
             </div>
           </div>
         </section>

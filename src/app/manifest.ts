@@ -3,10 +3,10 @@ import type { MetadataRoute } from 'next';
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: '/',
-    name: 'Nepal AI Travel Companion',
-    short_name: 'NepalGuide',
+    name: 'Nepal Companion',
+    short_name: 'Nepal Companion',
     description:
-      'Curated Himalayan destinations, live weather, AI trip planner, verified local businesses, and offline vault.',
+      'Curated Himalayan destinations, live weather, AI trip planner, and verified local businesses.',
     start_url: '/',
     scope: '/',
     display: 'standalone',

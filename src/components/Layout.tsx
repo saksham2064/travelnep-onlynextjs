@@ -6,7 +6,6 @@ import { Menu, User as UserIcon, X } from 'lucide-react';
 import { useApp } from '../context/AppContext.tsx';
 import { useWallet } from '../context/WalletContext.tsx';
 import { HeaderWalletButton } from './HeaderWalletButton.tsx';
-import { OfflineBanner } from './OfflineBanner.tsx';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
 import { UpgradeModal } from './UpgradeModal.tsx';
 import type { AppRoute } from '../types/index.ts';
@@ -15,8 +14,8 @@ const NAV_ITEMS: Array<{ label: string; route: AppRoute; match: AppRoute['page']
   { label: 'Explore', route: { page: 'explore' }, match: ['explore', 'destination'] },
   { label: 'Planner', route: { page: 'planner' }, match: ['planner'] },
   { label: 'Directory', route: { page: 'directory' }, match: ['directory', 'businessDetail'] },
-  { label: 'Assistant', route: { page: 'assistant' }, match: ['assistant'] },
-  { label: 'Offline', route: { page: 'offline' }, match: ['offline'] },
+  { label: 'Travel Stories', route: { page: 'stories' }, match: ['stories', 'storyDetail'] },
+  { label: 'Travel Assistance', route: { page: 'assistant' }, match: ['assistant'] },
 ];
 
 const BrandMark: React.FC<{ className?: string }> = ({ className = 'w-6 h-6' }) => (
@@ -88,10 +87,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             <span>Nepal Companion</span>
           </Link>
 
-          {/* Zone 2: 5 concise single-line nav links */}
+          {/* Zone 2: Concise single-line nav links */}
           <nav
             aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-7 text-sm font-medium h-full"
+            className="hidden md:flex items-center gap-5 lg:gap-7 text-sm font-medium h-full"
           >
             {NAV_ITEMS.map((item) => {
               const active = item.match.includes(route.page);
@@ -194,6 +193,20 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             <hr className="my-2.5 border-slate-100" />
             <button
               type="button"
+              onClick={() => go({ page: 'contact' })}
+              className="w-full text-left px-3.5 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 rounded-lg transition-colors"
+            >
+              Contact Us
+            </button>
+            <button
+              type="button"
+              onClick={() => go({ page: 'feedback' })}
+              className="w-full text-left px-3.5 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 rounded-lg transition-colors"
+            >
+              Feedback
+            </button>
+            <button
+              type="button"
               onClick={() => go({ page: 'business' })}
               className="w-full text-left px-3.5 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 rounded-lg transition-colors"
             >
@@ -246,7 +259,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         </div>
       )}
 
-      {/* Dismissible Teal Notice Bar for Welcome (+50) or Daily (+10) Credits */}
+      {/* Dismissible Teal Notice Bar for Welcome (+15) or Daily (+3) Credits */}
       {creditNoticeBanner && (
         <div
           role="status"
@@ -266,8 +279,6 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         </div>
       )}
 
-      <OfflineBanner />
-
       <main className="flex-1">{children}</main>
 
       {/* Multi-Column Commercial Editorial Footer */}
@@ -284,8 +295,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 <span>Nepal Companion</span>
               </Link>
               <p className="text-xs text-slate-600 leading-relaxed max-w-xs">
-                Honest Nepal travel discovery, transparent daily NPR budgeting, Gemini AI planning,
-                and offline-ready guides for low-connectivity trails.
+                Honest Nepal travel discovery, transparent daily NPR budgeting, AI-powered travel assistance,
+                and verified local destination guides.
               </p>
               <div className="pt-1">
                 <PWAInstallButton variant="footer" />
@@ -341,12 +352,20 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     Verified local directory
                   </button>
                 </li>
+                <li>
+                  <Link
+                    href="/stories"
+                    className="hover:text-slate-900 transition-colors"
+                  >
+                    Travel Stories
+                  </Link>
+                </li>
               </ul>
             </div>
 
             {/* Plan & Assist column */}
             <div className="lg:col-span-3 space-y-2.5">
-              <p className="text-xs font-semibold text-slate-900">Plan &amp; tools</p>
+              <p className="text-xs font-semibold text-slate-900">Plan &amp; support</p>
               <ul className="space-y-2 text-xs text-slate-600">
                 <li>
                   <button
@@ -363,16 +382,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     onClick={() => go({ page: 'assistant' })}
                     className="hover:text-slate-900 transition-colors"
                   >
-                    AI Travel Assistant
-                  </button>
-                </li>
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => go({ page: 'offline' })}
-                    className="hover:text-slate-900 transition-colors"
-                  >
-                    Offline Trail Vault
+                    Travel Assistance
                   </button>
                 </li>
                 <li>
@@ -383,6 +393,22 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   >
                     Account &amp; saved places
                   </button>
+                </li>
+                <li>
+                  <Link
+                    href="/contact"
+                    className="hover:text-slate-900 transition-colors"
+                  >
+                    Contact Us
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    href="/feedback"
+                    className="hover:text-slate-900 transition-colors"
+                  >
+                    Feedback
+                  </Link>
                 </li>
               </ul>
             </div>

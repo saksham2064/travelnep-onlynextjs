@@ -26,7 +26,7 @@ const jetbrains = JetBrains_Mono({
 
 const APP_TITLE = 'Nepal Companion';
 const APP_DESCRIPTION =
-  'Nepal AI Travel Companion — curated Himalayan destinations, live weather, transparent budgets, AI trip planner, verified local business directory, and offline vault.';
+  'Nepal Companion — curated Himalayan destinations, live weather, transparent budgets, AI trip planner, and verified local business directory.';
 
 export const metadata: Metadata = {
   title: {
@@ -34,10 +34,10 @@ export const metadata: Metadata = {
     template: `%s · ${APP_TITLE}`,
   },
   description: APP_DESCRIPTION,
-  applicationName: 'NepalGuide',
+  applicationName: 'Nepal Companion',
   appleWebApp: {
     capable: true,
-    title: 'NepalGuide',
+    title: 'Nepal Companion',
     statusBarStyle: 'default',
   },
   icons: {

@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server';
 import { getCloudinaryConfig } from '../../../../server/cloudinaryService.ts';
-import { isGeminiConfigured, PRIMARY_GEMINI_MODEL } from '../../../../server/geminiService.ts';
+import { isGeminiConfigured } from '../../../../server/geminiService.ts';
 import { checkGeneralRateLimit } from '../../../../server/apiHelpers.ts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
-  const limited = checkGeneralRateLimit(req);
+  const limited = await checkGeneralRateLimit(req);
   if (limited) return limited;
 
   const cld = getCloudinaryConfig();
@@ -17,9 +17,7 @@ export async function GET(req: Request) {
     service: 'nepal-companion-nextjs-api',
     framework: 'next-app-router',
     version: '1.0.0',
-    aiProvider: 'gemini',
-    geminiConfigured: isGeminiConfigured(),
-    primaryCloudModel: PRIMARY_GEMINI_MODEL,
+    travelAssistanceConfigured: isGeminiConfigured(),
     cloudinaryConfigured: cld.configured,
     timestamp: new Date().toISOString(),
   });

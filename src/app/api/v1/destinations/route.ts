@@ -1,13 +1,24 @@
 import { NextResponse } from 'next/server';
-import { searchAndRankDestinations, SEED_DESTINATIONS } from '../../../../data/nepalData.ts';
+import { searchAndRankDestinations } from '../../../../data/nepalData.ts';
 import { checkGeneralRateLimit } from '../../../../server/apiHelpers.ts';
+import { loadLiveCatalog } from '../../../../server/liveCatalogService.ts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function GET(req: Request) {
-  const limited = checkGeneralRateLimit(req);
-  if (limited) return limited;
+export interface DestinationsGetDeps {
+  loadCatalog?: typeof loadLiveCatalog;
+  skipRateLimit?: boolean;
+}
+
+export async function handleDestinationsGet(
+  req: Request,
+  deps: DestinationsGetDeps = {}
+): Promise<Response> {
+  if (!deps.skipRateLimit) {
+    const limited = await checkGeneralRateLimit(req);
+    if (limited) return limited;
+  }
 
   const { searchParams } = new URL(req.url);
   const q = (searchParams.get('q') || '').slice(0, 120);
@@ -29,7 +40,8 @@ export async function GET(req: Request) {
       ? rawSort
       : 'relevance';
 
-  const ranked = searchAndRankDestinations(SEED_DESTINATIONS, {
+  const catalog = await (deps.loadCatalog ?? loadLiveCatalog)();
+  const ranked = searchAndRankDestinations(catalog.destinations, {
     query: q,
     region,
     category,
@@ -40,5 +52,13 @@ export async function GET(req: Request) {
     sortBy,
   });
 
-  return NextResponse.json({ total: ranked.length, items: ranked });
+  return NextResponse.json({
+    total: ranked.length,
+    items: ranked,
+    dataSourceStatus: catalog.status,
+  });
+}
+
+export async function GET(req: Request) {
+  return handleDestinationsGet(req);
 }

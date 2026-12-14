@@ -19,7 +19,7 @@ const EstimateSchema = z.object({
 });
 
 export async function POST(req: Request) {
-  const limited = checkGeneralRateLimit(req);
+  const limited = await checkGeneralRateLimit(req);
   if (limited) return limited;
 
   const body = await parseJsonBody(req);

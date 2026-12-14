@@ -38,7 +38,7 @@ service cloud.firestore {
     function isBootstrapAdmin() {
       return isVerifiedUser()
         && request.auth.token.email is string
-        && request.auth.token.email == 'sakshampaudel58@gmail.com';
+        && request.auth.token.email.lower() == 'sakshampaudel58@gmail.com';
     }
 
     function isAdmin() {
@@ -58,10 +58,100 @@ service cloud.firestore {
       return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
     }
 
+    function isValidHttpUrl(val, maxLen) {
+      return val is string
+        && val.size() <= maxLen
+        && (
+          val == ''
+          || (
+            val.matches('^[hH][tT][tT][pP][sS]?://[A-Za-z0-9.\\-]+(:[0-9]{1,5})?([/?#][A-Za-z0-9\\-._~:/?#\\[\\]@!$&\'()*+,;=%]*)?$')
+            && !val.matches('^[hH][tT][tT][pP][sS]?://[^/?#]*@.*')
+          )
+        );
+    }
+
+    function isValidImageUrl(val, maxLen) {
+      return isValidHttpUrl(val, maxLen)
+        || (
+          val is string
+          && val.size() <= maxLen
+          && val.matches('^/images/[A-Za-z0-9_\\-./]+$')
+          && !val.matches('.*\\.\\..*')
+        );
+    }
+
+    function isValidStringAt(arr, idx, maxLen) {
+      return arr.size() <= idx
+        || (arr[idx] is string && arr[idx].size() >= 1 && arr[idx].size() <= maxLen);
+    }
+
     function isValidStringList(val, maxSize) {
       return val is list
         && val.size() <= maxSize
-        && (val.size() == 0 || (val[0] is string && val[0].size() <= 160));
+        && isValidStringAt(val, 0, 160)
+        && isValidStringAt(val, 1, 160)
+        && isValidStringAt(val, 2, 160)
+        && isValidStringAt(val, 3, 160)
+        && isValidStringAt(val, 4, 160)
+        && isValidStringAt(val, 5, 160)
+        && isValidStringAt(val, 6, 160)
+        && isValidStringAt(val, 7, 160)
+        && isValidStringAt(val, 8, 160)
+        && isValidStringAt(val, 9, 160)
+        && isValidStringAt(val, 10, 160)
+        && isValidStringAt(val, 11, 160)
+        && isValidStringAt(val, 12, 160)
+        && isValidStringAt(val, 13, 160)
+        && isValidStringAt(val, 14, 160)
+        && isValidStringAt(val, 15, 160)
+        && isValidStringAt(val, 16, 160)
+        && isValidStringAt(val, 17, 160)
+        && isValidStringAt(val, 18, 160)
+        && isValidStringAt(val, 19, 160);
+    }
+
+    function isValidStringList10(val, maxSize) {
+      return val is list
+        && val.size() <= maxSize
+        && isValidStringAt(val, 0, 160)
+        && isValidStringAt(val, 1, 160)
+        && isValidStringAt(val, 2, 160)
+        && isValidStringAt(val, 3, 160)
+        && isValidStringAt(val, 4, 160)
+        && isValidStringAt(val, 5, 160)
+        && isValidStringAt(val, 6, 160)
+        && isValidStringAt(val, 7, 160)
+        && isValidStringAt(val, 8, 160)
+        && isValidStringAt(val, 9, 160);
+    }
+
+    function isValidSlugAt(arr, idx) {
+      return arr.size() <= idx || isValidSlug(arr[idx]);
+    }
+
+    function isValidSlugList(val, maxSize) {
+      return val is list
+        && val.size() <= maxSize
+        && isValidSlugAt(val, 0)
+        && isValidSlugAt(val, 1)
+        && isValidSlugAt(val, 2)
+        && isValidSlugAt(val, 3)
+        && isValidSlugAt(val, 4)
+        && isValidSlugAt(val, 5)
+        && isValidSlugAt(val, 6)
+        && isValidSlugAt(val, 7)
+        && isValidSlugAt(val, 8)
+        && isValidSlugAt(val, 9)
+        && isValidSlugAt(val, 10)
+        && isValidSlugAt(val, 11)
+        && isValidSlugAt(val, 12)
+        && isValidSlugAt(val, 13)
+        && isValidSlugAt(val, 14)
+        && isValidSlugAt(val, 15)
+        && isValidSlugAt(val, 16)
+        && isValidSlugAt(val, 17)
+        && isValidSlugAt(val, 18)
+        && isValidSlugAt(val, 19);
     }
 
     function isValidNepalCoord(lat, lng) {
@@ -123,6 +213,80 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidDestinationBudgetBreakdown(b) {
+      return b is map
+        && b.keys().hasAll([
+          'budgetNprRange', 'midRangeNprRange', 'premiumNprRange', 'accommodationEstimate',
+          'foodEstimate', 'transportEstimate', 'guidePermitEstimate', 'activityEstimate',
+          'estimationBasis'
+        ])
+        && b.keys().hasOnly([
+          'budgetNprRange', 'midRangeNprRange', 'premiumNprRange', 'accommodationEstimate',
+          'foodEstimate', 'transportEstimate', 'guidePermitEstimate', 'activityEstimate',
+          'estimationBasis'
+        ])
+        && isValidString(b.budgetNprRange, 0, 200)
+        && isValidString(b.midRangeNprRange, 0, 200)
+        && isValidString(b.premiumNprRange, 0, 200)
+        && isValidString(b.accommodationEstimate, 0, 600)
+        && isValidString(b.foodEstimate, 0, 600)
+        && isValidString(b.transportEstimate, 0, 600)
+        && isValidString(b.guidePermitEstimate, 0, 600)
+        && isValidString(b.activityEstimate, 0, 600)
+        && isValidString(b.estimationBasis, 0, 600);
+    }
+
+    function isValidDestinationAccessInfo(a) {
+      return a is map
+        && a.keys().hasAll([
+          'fromKathmandu', 'nearestHub', 'accessModes', 'approxTravelTime',
+          'transportLimitations', 'seasonalDisruptions', 'seasonalAvailability', 'weatherNotes'
+        ])
+        && a.keys().hasOnly([
+          'fromKathmandu', 'nearestHub', 'accessModes', 'approxTravelTime',
+          'transportLimitations', 'seasonalDisruptions', 'seasonalAvailability', 'weatherNotes'
+        ])
+        && isValidString(a.fromKathmandu, 0, 1000)
+        && isValidString(a.nearestHub, 0, 160)
+        && isValidStringList10(a.accessModes, 10)
+        && isValidString(a.approxTravelTime, 0, 240)
+        && isValidString(a.transportLimitations, 0, 600)
+        && isValidString(a.seasonalDisruptions, 0, 600)
+        && isValidString(a.seasonalAvailability, 0, 400)
+        && isValidString(a.weatherNotes, 0, 600);
+    }
+
+    function isValidDestinationPracticalGuide(g) {
+      return g is map
+        && g.keys().hasAll([
+          'accommodation', 'food', 'drinkingWater', 'internetMobile', 'electricity',
+          'medicalFacilities', 'atmCash', 'accessibility', 'localTransport', 'safety',
+          'altitudeConsiderations', 'requiredPermits', 'guideRequirements',
+          'culturalEtiquette', 'environmentalResponsibility'
+        ])
+        && g.keys().hasOnly([
+          'accommodation', 'food', 'drinkingWater', 'internetMobile', 'electricity',
+          'medicalFacilities', 'atmCash', 'accessibility', 'localTransport', 'safety',
+          'altitudeConsiderations', 'requiredPermits', 'guideRequirements',
+          'culturalEtiquette', 'environmentalResponsibility'
+        ])
+        && isValidString(g.accommodation, 0, 600)
+        && isValidString(g.food, 0, 600)
+        && isValidString(g.drinkingWater, 0, 600)
+        && isValidString(g.internetMobile, 0, 600)
+        && isValidString(g.electricity, 0, 600)
+        && isValidString(g.medicalFacilities, 0, 600)
+        && isValidString(g.atmCash, 0, 600)
+        && isValidString(g.accessibility, 0, 600)
+        && isValidString(g.localTransport, 0, 600)
+        && isValidString(g.safety, 0, 600)
+        && isValidString(g.altitudeConsiderations, 0, 600)
+        && isValidString(g.requiredPermits, 0, 1000)
+        && isValidString(g.guideRequirements, 0, 600)
+        && isValidString(g.culturalEtiquette, 0, 600)
+        && isValidString(g.environmentalResponsibility, 0, 600);
+    }
+
     function isValidDestination(data) {
       return data.keys().hasAll([
           'slug', 'name', 'region', 'category', 'climate', 'shortDescription', 'description',
@@ -133,10 +297,17 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'slug', 'name', 'region', 'category', 'climate', 'shortDescription', 'description',
-          'imageUrl', 'imagePublicId', 'lat', 'lng', 'elevationM', 'budgetTier', 'minDailyNpr',
-          'maxDailyNpr', 'recommendedDays', 'visitDurationLabel', 'difficulty', 'bestMonths',
-          'tags', 'thingsToDo', 'howToReach', 'travelRequirements', 'entryFeeNote', 'nearbySlugs',
-          'rating', 'popularityScore', 'featured', 'sourceName', 'lastVerifiedAt', 'updatedAt'
+          'imageUrl', 'imagePublicId', 'imageSource', 'lat', 'lng', 'elevationM', 'budgetTier',
+          'minDailyNpr', 'maxDailyNpr', 'recommendedDays', 'visitDurationLabel', 'difficulty',
+          'bestMonths', 'tags', 'thingsToDo', 'howToReach', 'travelRequirements', 'entryFeeNote',
+          'nearbySlugs', 'rating', 'popularityScore', 'featured', 'sourceName', 'lastVerifiedAt',
+          'updatedAt', 'province', 'district', 'municipality', 'alternateNames', 'tagline',
+          'detailedIntroduction', 'whatMakesItSpecial', 'whyTravelersVisit', 'landscapeGeography',
+          'culturalSignificance', 'highlights', 'attractions', 'nearbyAttractions', 'activities',
+          'photographySpots', 'viewpoints', 'adventureActivities', 'culturalExperiences',
+          'localFood', 'wildlifeNature', 'familyActivities', 'budgetBreakdown', 'accessInfo',
+          'practicalGuide', 'recommendedCombinations', 'suggestedRoute', 'verificationStatus',
+          'sources'
         ])
         && isValidSlug(data.slug)
         && isValidString(data.name, 2, 140)
@@ -145,8 +316,9 @@ service cloud.firestore {
         && isValidString(data.climate, 2, 60)
         && isValidString(data.shortDescription, 2, 360)
         && isValidString(data.description, 10, 4000)
-        && isValidString(data.imageUrl, 0, 1000)
+        && isValidImageUrl(data.imageUrl, 1000)
         && isValidOptionalString(data, 'imagePublicId', 300)
+        && isValidOptionalString(data, 'imageSource', 200)
         && isValidNepalCoord(data.lat, data.lng)
         && data.elevationM is int && data.elevationM >= 50 && data.elevationM <= 8850
         && data.budgetTier in ['budget', 'mid-range', 'luxury']
@@ -161,13 +333,41 @@ service cloud.firestore {
         && isValidString(data.howToReach, 0, 1000)
         && isValidString(data.travelRequirements, 0, 1000)
         && isValidString(data.entryFeeNote, 0, 600)
-        && isValidStringList(data.nearbySlugs, 10)
+        && isValidSlugList(data.nearbySlugs, 10)
         && data.rating is number && data.rating >= 0 && data.rating <= 5
         && data.popularityScore is int && data.popularityScore >= 0 && data.popularityScore <= 100
         && data.featured is bool
         && isValidString(data.sourceName, 1, 160)
         && isValidString(data.lastVerifiedAt, 4, 40)
-        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+        && (!('updatedAt' in data) || data.updatedAt is timestamp)
+        && (!('province' in data) || data.province in ['Koshi Province', 'Madhesh Province', 'Bagmati Province', 'Gandaki Province', 'Lumbini Province', 'Karnali Province', 'Sudurpashchim Province', ''])
+        && isValidOptionalString(data, 'district', 80)
+        && isValidOptionalString(data, 'municipality', 120)
+        && (!('alternateNames' in data) || isValidStringList10(data.alternateNames, 10))
+        && isValidOptionalString(data, 'tagline', 360)
+        && isValidOptionalString(data, 'detailedIntroduction', 4000)
+        && isValidOptionalString(data, 'whatMakesItSpecial', 1500)
+        && isValidOptionalString(data, 'whyTravelersVisit', 1500)
+        && isValidOptionalString(data, 'landscapeGeography', 1500)
+        && isValidOptionalString(data, 'culturalSignificance', 1500)
+        && (!('highlights' in data) || isValidStringList(data.highlights, 20))
+        && (!('attractions' in data) || isValidStringList(data.attractions, 20))
+        && (!('nearbyAttractions' in data) || isValidStringList(data.nearbyAttractions, 20))
+        && (!('activities' in data) || isValidStringList(data.activities, 20))
+        && (!('photographySpots' in data) || isValidStringList(data.photographySpots, 20))
+        && (!('viewpoints' in data) || isValidStringList(data.viewpoints, 20))
+        && (!('adventureActivities' in data) || isValidStringList(data.adventureActivities, 20))
+        && (!('culturalExperiences' in data) || isValidStringList(data.culturalExperiences, 20))
+        && (!('localFood' in data) || isValidStringList(data.localFood, 20))
+        && (!('wildlifeNature' in data) || isValidStringList(data.wildlifeNature, 20))
+        && (!('familyActivities' in data) || isValidStringList(data.familyActivities, 20))
+        && (!('budgetBreakdown' in data) || isValidDestinationBudgetBreakdown(data.budgetBreakdown))
+        && (!('accessInfo' in data) || isValidDestinationAccessInfo(data.accessInfo))
+        && (!('practicalGuide' in data) || isValidDestinationPracticalGuide(data.practicalGuide))
+        && (!('recommendedCombinations' in data) || isValidSlugList(data.recommendedCombinations, 10))
+        && isValidOptionalString(data, 'suggestedRoute', 1000)
+        && (!('verificationStatus' in data) || data.verificationStatus in ['baseline_survey', 'partially_verified', 'needs_field_verification', 'verified'])
+        && (!('sources' in data) || isValidStringList10(data.sources, 10));
     }
 
     function isValidBusiness(data) {
@@ -196,13 +396,13 @@ service cloud.firestore {
         && data.maxPriceNpr is int && data.maxPriceNpr >= data.minPriceNpr && data.maxPriceNpr <= 5000000
         && isValidString(data.contactPhone, 0, 40)
         && isValidString(data.whatsapp, 0, 40)
-        && isValidString(data.bookingUrl, 0, 500)
+        && isValidHttpUrl(data.bookingUrl, 500)
         && isValidString(data.bookingInstructions, 0, 600)
         && isValidString(data.openingHours, 0, 140)
         && isValidStringList(data.facilities, 20)
         && isValidStringList(data.services, 20)
         && isValidNepalCoord(data.lat, data.lng)
-        && isValidString(data.imageUrl, 0, 1000)
+        && isValidImageUrl(data.imageUrl, 1000)
         && isValidOptionalString(data, 'imagePublicId', 300)
         && isValidString(data.availabilityNote, 0, 400)
         && data.verificationStatus in ['pending', 'verified', 'rejected']
@@ -213,6 +413,64 @@ service cloud.firestore {
         && data.enquiryCount is int && data.enquiryCount >= 0
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidTripActivity(act) {
+      return act is map
+        && act.keys().hasAll(['timeOfDay', 'title', 'description', 'estimatedCostNpr'])
+        && act.keys().hasOnly(['timeOfDay', 'title', 'description', 'estimatedCostNpr', 'durationLabel'])
+        && act.timeOfDay in ['Morning', 'Afternoon', 'Evening']
+        && isValidString(act.title, 1, 140)
+        && isValidString(act.description, 0, 450)
+        && act.estimatedCostNpr is int
+        && act.estimatedCostNpr >= 0
+        && act.estimatedCostNpr <= 10000000
+        && isValidOptionalString(act, 'durationLabel', 60);
+    }
+
+    function isValidTripActivityAt(acts, idx) {
+      return acts.size() <= idx || isValidTripActivity(acts[idx]);
+    }
+
+    function isValidTripDay(day) {
+      return day is map
+        && day.keys().hasAll([
+          'dayNumber', 'date', 'title', 'destinationSlug', 'accommodationArea',
+          'transportSuggestion', 'estimatedTravelTime', 'estimatedDayCostNpr',
+          'practicalNotes', 'uncertaintyNote', 'activities'
+        ])
+        && day.keys().hasOnly([
+          'dayNumber', 'date', 'title', 'destinationSlug', 'accommodationArea',
+          'transportSuggestion', 'estimatedTravelTime', 'estimatedDayCostNpr',
+          'practicalNotes', 'uncertaintyNote', 'activities'
+        ])
+        && day.dayNumber is int && day.dayNumber >= 1 && day.dayNumber <= 30
+        && isValidString(day.date, 0, 40)
+        && isValidString(day.title, 1, 140)
+        && isValidSlug(day.destinationSlug)
+        && isValidString(day.accommodationArea, 0, 120)
+        && isValidString(day.transportSuggestion, 0, 120)
+        && isValidString(day.estimatedTravelTime, 0, 60)
+        && day.estimatedDayCostNpr is int
+        && day.estimatedDayCostNpr >= 0
+        && day.estimatedDayCostNpr <= 20000000
+        && isValidString(day.practicalNotes, 0, 400)
+        && isValidString(day.uncertaintyNote, 0, 320)
+        && day.activities is list && day.activities.size() <= 10
+        && isValidTripActivityAt(day.activities, 0)
+        && isValidTripActivityAt(day.activities, 1)
+        && isValidTripActivityAt(day.activities, 2)
+        && isValidTripActivityAt(day.activities, 3)
+        && isValidTripActivityAt(day.activities, 4)
+        && isValidTripActivityAt(day.activities, 5)
+        && isValidTripActivityAt(day.activities, 6)
+        && isValidTripActivityAt(day.activities, 7)
+        && isValidTripActivityAt(day.activities, 8)
+        && isValidTripActivityAt(day.activities, 9);
+    }
+
+    function isValidTripDayAt(days, idx) {
+      return days.size() <= idx || isValidTripDay(days[idx]);
     }
 
     function isValidTrip(data) {
@@ -234,7 +492,7 @@ service cloud.firestore {
         && isValidString(data.title, 2, 140)
         && isValidString(data.startLocation, 0, 120)
         && isValidString(data.region, 0, 80)
-        && isValidStringList(data.destinationSlugs, 20)
+        && isValidSlugList(data.destinationSlugs, 20)
         && isValidString(data.startDate, 0, 20)
         && isValidString(data.endDate, 0, 20)
         && data.travelers is int && data.travelers >= 1 && data.travelers <= 30
@@ -247,7 +505,36 @@ service cloud.firestore {
         && isValidString(data.accommodationPref, 0, 60)
         && isValidString(data.specialRequirements, 0, 600)
         && data.days is list && data.days.size() <= 30
-        && (data.days.size() == 0 || data.days[0] is map)
+        && isValidTripDayAt(data.days, 0)
+        && isValidTripDayAt(data.days, 1)
+        && isValidTripDayAt(data.days, 2)
+        && isValidTripDayAt(data.days, 3)
+        && isValidTripDayAt(data.days, 4)
+        && isValidTripDayAt(data.days, 5)
+        && isValidTripDayAt(data.days, 6)
+        && isValidTripDayAt(data.days, 7)
+        && isValidTripDayAt(data.days, 8)
+        && isValidTripDayAt(data.days, 9)
+        && isValidTripDayAt(data.days, 10)
+        && isValidTripDayAt(data.days, 11)
+        && isValidTripDayAt(data.days, 12)
+        && isValidTripDayAt(data.days, 13)
+        && isValidTripDayAt(data.days, 14)
+        && isValidTripDayAt(data.days, 15)
+        && isValidTripDayAt(data.days, 16)
+        && isValidTripDayAt(data.days, 17)
+        && isValidTripDayAt(data.days, 18)
+        && isValidTripDayAt(data.days, 19)
+        && isValidTripDayAt(data.days, 20)
+        && isValidTripDayAt(data.days, 21)
+        && isValidTripDayAt(data.days, 22)
+        && isValidTripDayAt(data.days, 23)
+        && isValidTripDayAt(data.days, 24)
+        && isValidTripDayAt(data.days, 25)
+        && isValidTripDayAt(data.days, 26)
+        && isValidTripDayAt(data.days, 27)
+        && isValidTripDayAt(data.days, 28)
+        && isValidTripDayAt(data.days, 29)
         && data.status in ['draft', 'planned', 'completed']
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -333,7 +620,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'user_id', 'plan_tier', 'region_currency', 'free_credits_balance',
           'paid_credits_balance', 'credits_balance', 'last_daily_claim',
-          'subscription_expires_at', 'payment_provider', 'createdAt', 'updatedAt'
+          'subscription_expires_at', 'payment_provider', 'last_tx_id', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.user_id)
         && data.plan_tier in ['free', 'pro']
@@ -349,6 +636,29 @@ service cloud.firestore {
         && data.last_daily_claim is timestamp
         && (data.subscription_expires_at == null || data.subscription_expires_at is timestamp)
         && data.payment_provider in ['none', 'qr_manual']
+        && (!('last_tx_id' in data) || isValidId(data.last_tx_id))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCreditReservation(data) {
+      return data.keys().hasAll([
+          'user_id', 'cost', 'from_free', 'from_paid', 'status', 'feature', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'user_id', 'cost', 'from_free', 'from_paid', 'status', 'feature', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.user_id)
+        && data.cost in [1, 3, 5]
+        && data.from_free is int
+        && data.from_free >= 0
+        && data.from_free <= data.cost
+        && data.from_paid is int
+        && data.from_paid >= 0
+        && data.from_paid <= data.cost
+        && data.from_free + data.from_paid == data.cost
+        && data.status in ['reserved', 'settled', 'refunded']
+        && isValidString(data.feature, 1, 120)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -387,6 +697,95 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidTravelStory(data) {
+      return data.keys().hasAll([
+          'slug', 'title', 'excerpt', 'coverImageUrl', 'coverImageAlt', 'category',
+          'authorName', 'readingTimeLabel', 'publishedAt', 'status', 'bodyText',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'slug', 'title', 'excerpt', 'coverImageUrl', 'coverImagePublicId', 'coverImageAlt',
+          'category', 'destinationSlug', 'destinationName', 'authorName', 'readingTimeLabel',
+          'publishedAt', 'status', 'bodyText', 'verificationNotice', 'createdAt', 'updatedAt'
+        ])
+        && isValidSlug(data.slug)
+        && isValidString(data.title, 5, 180)
+        && isValidString(data.excerpt, 15, 400)
+        && isValidImageUrl(data.coverImageUrl, 1000)
+        && isValidOptionalString(data, 'coverImagePublicId', 300)
+        && isValidString(data.coverImageAlt, 1, 200)
+        && isValidString(data.category, 2, 80)
+        && (!('destinationSlug' in data) || data.destinationSlug == '' || isValidSlug(data.destinationSlug))
+        && isValidOptionalString(data, 'destinationName', 140)
+        && isValidString(data.authorName, 2, 120)
+        && isValidString(data.readingTimeLabel, 2, 40)
+        && isValidString(data.publishedAt, 10, 20)
+        && data.publishedAt.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.status in ['published', 'draft']
+        && isValidString(data.bodyText, 60, 24000)
+        && isValidOptionalString(data, 'verificationNotice', 400)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStoryComment(data) {
+      return data.keys().hasAll([
+          'storySlug', 'authorId', 'authorName', 'content', 'moderationStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'storySlug', 'authorId', 'authorName', 'content', 'moderationStatus', 'createdAt', 'updatedAt'
+        ])
+        && isValidSlug(data.storySlug)
+        && isValidId(data.authorId)
+        && isValidString(data.authorName, 1, 80)
+        && isValidString(data.content, 3, 1500)
+        && data.moderationStatus in ['approved', 'hidden', 'removed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidContactRequest(data) {
+      return data.keys().hasAll([
+          'name', 'email', 'subject', 'message', 'status', 'adminNotes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'email', 'subject', 'message', 'userId', 'status', 'adminNotes', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.name, 2, 100)
+        && isValidString(data.email, 5, 200)
+        && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+        && isValidString(data.subject, 3, 150)
+        && isValidString(data.message, 10, 3000)
+        && (!('userId' in data) || isValidId(data.userId))
+        && data.status in ['new', 'reviewed', 'archived']
+        && isValidString(data.adminNotes, 0, 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFeedbackSubmission(data) {
+      return data.keys().hasAll([
+          'feedbackType', 'message', 'email', 'pageReference', 'status', 'adminNotes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'feedbackType', 'message', 'email', 'pageReference', 'userId', 'status', 'adminNotes', 'createdAt', 'updatedAt'
+        ])
+        && data.feedbackType in [
+          'Bug Report',
+          'Feature Suggestion',
+          'Travel Information Correction',
+          'General Feedback'
+        ]
+        && isValidString(data.message, 10, 3000)
+        && (data.email == '' || (isValidString(data.email, 5, 200) && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')))
+        && isValidString(data.pageReference, 0, 200)
+        && (!('userId' in data) || isValidId(data.userId))
+        && data.status in ['New', 'Reviewing', 'Resolved']
+        && isValidString(data.adminNotes, 0, 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // ------------------------------------------------------------------
     // 1. /admins/{adminId}
     // ------------------------------------------------------------------
@@ -412,6 +811,8 @@ service cloud.firestore {
         && isOwner(userId)
         && isValidUserProfile(incoming())
         && incoming().uid == request.auth.uid
+        && request.auth.token.email is string
+        && incoming().email.lower() == request.auth.token.email.lower()
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(userId)
@@ -438,16 +839,25 @@ service cloud.firestore {
     // 3. /destinations/{destinationId}
     // ------------------------------------------------------------------
     match /destinations/{destinationId} {
-      allow get: if isValidId(destinationId);
-      allow list: if resource.data.slug is string;
+      allow get: if isValidId(destinationId) && (
+        existing().budgetTier in ['budget', 'mid-range', 'luxury']
+        || isAdmin()
+      );
+      allow list: if isAdmin() || (
+        resource.data.budgetTier in ['budget', 'mid-range', 'luxury']
+        && request.query.limit != null
+        && request.query.limit <= 200
+      );
       allow create: if isValidId(destinationId)
         && isAdmin()
         && isValidDestination(incoming())
-        && incoming().slug == destinationId;
+        && incoming().slug == destinationId
+        && (!('updatedAt' in incoming()) || incoming().updatedAt == request.time);
       allow update: if isValidId(destinationId)
         && isValidDestination(incoming())
         && isAdmin()
-        && incoming().slug == existing().slug;
+        && incoming().slug == existing().slug
+        && (!('updatedAt' in incoming()) || incoming().updatedAt == request.time);
       allow delete: if isValidId(destinationId) && isAdmin();
     }
 
@@ -469,6 +879,8 @@ service cloud.firestore {
         && incoming().ownerId == request.auth.uid
         && incoming().verificationStatus == 'pending'
         && incoming().isVerified == false
+        && !('rating' in incoming())
+        && !('reviewCount' in incoming())
         && incoming().viewCount == 0
         && incoming().enquiryCount == 0
         && incoming().createdAt == request.time
@@ -566,7 +978,24 @@ service cloud.firestore {
         && incoming().moderationStatus == 'approved'
         && incoming().businessResponse == ''
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          (incoming().targetType == 'destination' && !('businessOwnerId' in incoming()))
+          || (
+            incoming().targetType == 'business'
+            && (
+              !('businessOwnerId' in incoming())
+              || (
+                exists(/databases/$(database)/documents/businesses/$(incoming().targetId))
+                && get(/databases/$(database)/documents/businesses/$(incoming().targetId)).data.ownerId == incoming().businessOwnerId
+              )
+              || (
+                incoming().targetId.matches('^seed-.*')
+                && incoming().businessOwnerId == 'seed-verified'
+              )
+            )
+          )
+        );
       allow update: if isValidId(reviewId)
         && isValidReview(incoming())
         && incoming().authorId == existing().authorId
@@ -575,19 +1004,44 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin()
-          || (
-            isOwner(existing().authorId)
-            && incoming().moderationStatus == existing().moderationStatus
-            && incoming().businessResponse == existing().businessResponse
-            && incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'title', 'body', 'visitMonth', 'updatedAt'])
+          (
+            (
+              (!('businessOwnerId' in incoming()) && !('businessOwnerId' in existing()))
+              || (('businessOwnerId' in incoming()) && ('businessOwnerId' in existing()) && incoming().businessOwnerId == existing().businessOwnerId)
+            )
+            && (
+              isAdmin()
+              || (
+                isOwner(existing().authorId)
+                && incoming().moderationStatus == existing().moderationStatus
+                && incoming().businessResponse == existing().businessResponse
+                && incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'title', 'body', 'visitMonth', 'updatedAt'])
+              )
+              || (
+                isVerifiedUser()
+                && existing().targetType == 'business'
+                && ('businessOwnerId' in existing())
+                && existing().businessOwnerId == request.auth.uid
+                && exists(/databases/$(database)/documents/businesses/$(existing().targetId))
+                && get(/databases/$(database)/documents/businesses/$(existing().targetId)).data.ownerId == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly(['businessResponse', 'updatedAt'])
+              )
+            )
           )
           || (
+            // Business owner account-deletion scrubbing: detach owner UID and clear response without altering traveler review content
             isVerifiedUser()
             && existing().targetType == 'business'
             && ('businessOwnerId' in existing())
             && existing().businessOwnerId == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly(['businessResponse', 'updatedAt'])
+            && incoming().businessOwnerId == 'deleted-owner'
+            && incoming().businessResponse == ''
+            && incoming().authorName == existing().authorName
+            && incoming().rating == existing().rating
+            && incoming().title == existing().title
+            && incoming().body == existing().body
+            && incoming().moderationStatus == existing().moderationStatus
+            && incoming().diff(existing()).affectedKeys().hasOnly(['businessOwnerId', 'businessResponse', 'updatedAt'])
           )
         );
       allow delete: if isValidId(reviewId) && (isOwner(existing().authorId) || isAdmin());
@@ -655,9 +1109,9 @@ service cloud.firestore {
         && isValidWallet(incoming())
         && incoming().user_id == request.auth.uid
         && incoming().plan_tier == 'free'
-        && incoming().free_credits_balance == 50
+        && incoming().free_credits_balance == 15
         && incoming().paid_credits_balance == 0
-        && incoming().credits_balance == 50
+        && incoming().credits_balance == 15
         && incoming().last_daily_claim == request.time
         && incoming().subscription_expires_at == null
         && incoming().payment_provider == 'none'
@@ -677,13 +1131,17 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['region_currency', 'updatedAt'])
           )
           || (
-            // Action B: Owner claims +10 daily login bonus after 24h (capped at 100 free credits)
+            // Action B: Owner claims +3 daily login bonus after 24h (capped at 100 free credits)
             isOwner(userId)
             && request.time >= existing().last_daily_claim + duration.value(24, 'h')
             && incoming().last_daily_claim == request.time
-            && incoming().free_credits_balance > existing().free_credits_balance
-            && incoming().free_credits_balance <= existing().free_credits_balance + 10
-            && incoming().free_credits_balance <= 100
+            && (
+              (existing().free_credits_balance <= 97
+                && incoming().free_credits_balance == existing().free_credits_balance + 3)
+              || (existing().free_credits_balance > 97
+                && existing().free_credits_balance < 100
+                && incoming().free_credits_balance == 100)
+            )
             && incoming().paid_credits_balance == existing().paid_credits_balance
             && incoming().plan_tier == existing().plan_tier
             && incoming().subscription_expires_at == existing().subscription_expires_at
@@ -693,21 +1151,125 @@ service cloud.firestore {
             ])
           )
           || (
-            // Action C: Deduct AI credits (1, 3, or 5) — neither bucket may increase
+            // Action C: Atomic AI credit reservation (1, 3, or 5) coupled to a brand-new reservation document
             isOwner(userId)
             && (existing().credits_balance - incoming().credits_balance) in [1, 3, 5]
             && incoming().free_credits_balance <= existing().free_credits_balance
             && incoming().paid_credits_balance <= existing().paid_credits_balance
+            && (
+              (
+                existing().free_credits_balance >= (existing().credits_balance - incoming().credits_balance)
+                && incoming().free_credits_balance == existing().free_credits_balance - (existing().credits_balance - incoming().credits_balance)
+                && incoming().paid_credits_balance == existing().paid_credits_balance
+              )
+              || (
+                existing().free_credits_balance < (existing().credits_balance - incoming().credits_balance)
+                && incoming().free_credits_balance == 0
+                && incoming().paid_credits_balance == existing().paid_credits_balance - ((existing().credits_balance - incoming().credits_balance) - existing().free_credits_balance)
+              )
+            )
+            && ('last_tx_id' in incoming())
+            && isValidId(incoming().last_tx_id)
+            && !exists(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id))
+            && existsAfter(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id))
+            && getAfter(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data.status == 'reserved'
+            && getAfter(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data.user_id == request.auth.uid
+            && getAfter(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data.cost == existing().credits_balance - incoming().credits_balance
+            && getAfter(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data.from_free == existing().free_credits_balance - incoming().free_credits_balance
+            && getAfter(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data.from_paid == existing().paid_credits_balance - incoming().paid_credits_balance
             && incoming().plan_tier == existing().plan_tier
             && incoming().last_daily_claim == existing().last_daily_claim
             && incoming().subscription_expires_at == existing().subscription_expires_at
             && incoming().payment_provider == existing().payment_provider
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'free_credits_balance', 'paid_credits_balance', 'credits_balance', 'updatedAt'
+              'free_credits_balance', 'paid_credits_balance', 'credits_balance', 'last_tx_id', 'updatedAt'
+            ])
+          )
+          || (
+            // Action D: Bounded one-time atomic refund linked to a 'reserved' -> 'refunded' reservation
+            isOwner(userId)
+            && ('last_tx_id' in incoming())
+            && isValidId(incoming().last_tx_id)
+            && exists(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id))
+            && get(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data.user_id == request.auth.uid
+            && get(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data.status == 'reserved'
+            && getAfter(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data.status == 'refunded'
+            && (
+              (existing().free_credits_balance + get(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data.from_free <= 100
+                && incoming().free_credits_balance == existing().free_credits_balance + get(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data.from_free)
+              || (existing().free_credits_balance + get(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data.from_free > 100
+                && incoming().free_credits_balance == 100)
+            )
+            && incoming().paid_credits_balance == existing().paid_credits_balance + get(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data.from_paid
+            && incoming().credits_balance >= existing().credits_balance
+            && incoming().plan_tier == existing().plan_tier
+            && incoming().last_daily_claim == existing().last_daily_claim
+            && incoming().subscription_expires_at == existing().subscription_expires_at
+            && incoming().payment_provider == existing().payment_provider
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'free_credits_balance', 'paid_credits_balance', 'credits_balance', 'last_tx_id', 'updatedAt'
+            ])
+          )
+          || (
+            // Action E: Owner zero-balance account closure (prevents credit gain / cooldown reset / welcome-credit farming)
+            isOwner(userId)
+            && incoming().plan_tier == 'free'
+            && incoming().free_credits_balance == 0
+            && incoming().paid_credits_balance == 0
+            && incoming().credits_balance == 0
+            && incoming().subscription_expires_at == null
+            && incoming().payment_provider == 'none'
+            && incoming().region_currency == existing().region_currency
+            && incoming().last_daily_claim == existing().last_daily_claim
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'plan_tier', 'free_credits_balance', 'paid_credits_balance',
+              'credits_balance', 'subscription_expires_at', 'payment_provider', 'updatedAt'
             ])
           )
         );
       allow delete: if isValidId(userId) && isAdmin();
+
+      match /reservations/{reservationId} {
+        allow get: if isValidId(userId) && isValidId(reservationId) && (isOwner(userId) || isAdmin());
+        allow list: if (isVerifiedUser() && resource.data.user_id == request.auth.uid) || isAdmin();
+        allow create: if isValidId(userId)
+          && isValidId(reservationId)
+          && isOwner(userId)
+          && isValidCreditReservation(incoming())
+          && incoming().user_id == request.auth.uid
+          && incoming().status == 'reserved'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/user_wallets/$(userId))
+          && getAfter(/databases/$(database)/documents/user_wallets/$(userId)).data.credits_balance == get(/databases/$(database)/documents/user_wallets/$(userId)).data.credits_balance - incoming().cost
+          && getAfter(/databases/$(database)/documents/user_wallets/$(userId)).data.free_credits_balance == get(/databases/$(database)/documents/user_wallets/$(userId)).data.free_credits_balance - incoming().from_free
+          && getAfter(/databases/$(database)/documents/user_wallets/$(userId)).data.paid_credits_balance == get(/databases/$(database)/documents/user_wallets/$(userId)).data.paid_credits_balance - incoming().from_paid
+          && getAfter(/databases/$(database)/documents/user_wallets/$(userId)).data.last_tx_id == reservationId;
+        allow update: if isValidId(userId)
+          && isValidId(reservationId)
+          && isValidCreditReservation(incoming())
+          && incoming().user_id == existing().user_id
+          && incoming().cost == existing().cost
+          && incoming().from_free == existing().from_free
+          && incoming().from_paid == existing().from_paid
+          && incoming().feature == existing().feature
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          && existing().status == 'reserved'
+          && (
+            isAdmin()
+            || (isOwner(userId) && incoming().status == 'settled')
+            || (
+              isOwner(userId)
+              && incoming().status == 'refunded'
+              && getAfter(/databases/$(database)/documents/user_wallets/$(userId)).data.last_tx_id == reservationId
+              && getAfter(/databases/$(database)/documents/user_wallets/$(userId)).data.updatedAt == request.time
+              && getAfter(/databases/$(database)/documents/user_wallets/$(userId)).data.credits_balance >= get(/databases/$(database)/documents/user_wallets/$(userId)).data.credits_balance
+            )
+          );
+        allow delete: if isValidId(userId) && isValidId(reservationId) && isAdmin();
+      }
     }
 
     // ------------------------------------------------------------------
@@ -720,23 +1282,61 @@ service cloud.firestore {
         && isVerifiedUser()
         && isValidProUpgradeRequest(incoming())
         && incoming().user_id == request.auth.uid
-        && incoming().user_email == request.auth.token.email
+        && request.auth.token.email is string
+        && incoming().user_email.lower() == request.auth.token.email.lower()
         && incoming().status == 'pending'
         && incoming().admin_note == ''
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(requestId)
         && isValidProUpgradeRequest(incoming())
-        && isAdmin()
         && incoming().user_id == existing().user_id
-        && incoming().user_email == existing().user_email
         && incoming().region_currency == existing().region_currency
         && incoming().amount_minor == existing().amount_minor
-        && incoming().reference_code == existing().reference_code
+        && incoming().payment_method == existing().payment_method
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'admin_note', 'updatedAt']);
-      allow delete: if isValidId(requestId) && isAdmin();
+        && (
+          (
+            isAdmin()
+            && existing().status == 'pending'
+            && incoming().status in ['approved', 'rejected']
+            && incoming().user_email == existing().user_email
+            && incoming().display_name == existing().display_name
+            && incoming().reference_code == existing().reference_code
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'admin_note', 'updatedAt'])
+          )
+          || (
+            // Owner account-deletion anonymization: redact email/name/ref PII while retaining financial audit totals
+            isOwner(existing().user_id)
+            && incoming().user_email == 'deleted-user@redacted.invalid'
+            && incoming().display_name == 'Deleted User'
+            && incoming().reference_code == 'REDACTED'
+            && (
+              (
+                existing().status == 'pending'
+                && incoming().status == 'rejected'
+                && incoming().admin_note == 'Account deleted by user'
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'user_email', 'display_name', 'reference_code', 'status', 'admin_note', 'updatedAt'
+                ])
+              )
+              || (
+                existing().status in ['approved', 'rejected']
+                && incoming().status == existing().status
+                && incoming().admin_note == existing().admin_note
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'user_email', 'display_name', 'reference_code', 'updatedAt'
+                ])
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(requestId)
+        && (
+          isAdmin()
+          || (isOwner(existing().user_id) && existing().status in ['pending', 'rejected'])
+        );
     }
 
     // ------------------------------------------------------------------
@@ -768,6 +1368,137 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidId(promptId) && (isOwner(existing().owner_id) || isAdmin());
+    }
+
+    // ------------------------------------------------------------------
+    // 13. /stories/{storyId} (Travel Stories & Guides)
+    // ------------------------------------------------------------------
+    match /stories/{storyId} {
+      allow get: if isValidSlug(storyId) && (existing().status == 'published' || isAdmin());
+      allow list: if resource.data.status == 'published' || isAdmin();
+      allow create: if isValidSlug(storyId)
+        && isAdmin()
+        && isValidTravelStory(incoming())
+        && incoming().slug == storyId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidSlug(storyId)
+        && isValidTravelStory(incoming())
+        && isAdmin()
+        && incoming().slug == existing().slug
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidSlug(storyId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // 14. /story_comments/{commentId} (Authenticated Story Comments)
+    // ------------------------------------------------------------------
+    match /story_comments/{commentId} {
+      allow get: if isValidId(commentId) && (
+        existing().moderationStatus == 'approved'
+        || (isVerifiedUser() && existing().authorId == request.auth.uid)
+        || isAdmin()
+      );
+      allow list: if resource.data.moderationStatus == 'approved'
+        || (isVerifiedUser() && resource.data.authorId == request.auth.uid)
+        || isAdmin();
+      allow create: if isValidId(commentId)
+        && isVerifiedUser()
+        && isValidStoryComment(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().moderationStatus == 'approved'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          incoming().storySlug == 'muktinath-temple-travel-guide'
+          || (
+            exists(/databases/$(database)/documents/stories/$(incoming().storySlug))
+            && get(/databases/$(database)/documents/stories/$(incoming().storySlug)).data.status == 'published'
+          )
+        );
+      allow update: if isValidId(commentId)
+        && isValidStoryComment(incoming())
+        && incoming().storySlug == existing().storySlug
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && incoming().authorName == existing().authorName
+            && incoming().content == existing().content
+            && incoming().diff(existing()).affectedKeys().hasOnly(['moderationStatus', 'updatedAt'])
+          )
+          || (
+            isOwner(existing().authorId)
+            && existing().moderationStatus == 'approved'
+            && incoming().moderationStatus == 'approved'
+            && incoming().authorName == existing().authorName
+            && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(commentId) && (isOwner(existing().authorId) || isAdmin());
+    }
+
+    // ------------------------------------------------------------------
+    // 15. /contact_requests/{requestId} (Private Contact Us Inbox)
+    // ------------------------------------------------------------------
+    match /contact_requests/{requestId} {
+      allow get: if isValidId(requestId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(requestId)
+        && isValidContactRequest(incoming())
+        && incoming().status == 'new'
+        && incoming().adminNotes == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (!('userId' in incoming()) || (isVerifiedUser() && incoming().userId == request.auth.uid));
+      allow update: if isValidId(requestId)
+        && isValidContactRequest(incoming())
+        && isAdmin()
+        && incoming().name == existing().name
+        && incoming().email == existing().email
+        && incoming().subject == existing().subject
+        && incoming().message == existing().message
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (!('userId' in incoming()) && !('userId' in existing()))
+          || (('userId' in incoming()) && ('userId' in existing()) && incoming().userId == existing().userId)
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNotes', 'updatedAt']);
+      allow delete: if isValidId(requestId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // 16. /feedback_submissions/{feedbackId} (Private User Feedback)
+    // ------------------------------------------------------------------
+    match /feedback_submissions/{feedbackId} {
+      allow get: if isValidId(feedbackId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(feedbackId)
+        && isValidFeedbackSubmission(incoming())
+        && incoming().status == 'New'
+        && incoming().adminNotes == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (!('userId' in incoming()) || (isVerifiedUser() && incoming().userId == request.auth.uid));
+      allow update: if isValidId(feedbackId)
+        && isValidFeedbackSubmission(incoming())
+        && isAdmin()
+        && incoming().feedbackType == existing().feedbackType
+        && incoming().message == existing().message
+        && incoming().email == existing().email
+        && incoming().pageReference == existing().pageReference
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (!('userId' in incoming()) && !('userId' in existing()))
+          || (('userId' in incoming()) && ('userId' in existing()) && incoming().userId == existing().userId)
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNotes', 'updatedAt']);
+      allow delete: if isValidId(feedbackId) && isAdmin();
     }
   }
 }

@@ -540,10 +540,10 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h2 className="font-display text-lg font-semibold text-white">
-              Grounded AI Recommendation Engine
+              AI-Powered Travel Recommendations
             </h2>
             <p className="text-xs text-slate-300 mt-1">
-              We filter the database catalog first, then Gemini explains why the top matches fit
+              We filter the database catalog first, then Travel Assistance explains why the top matches fit
               your filters with practical tips and honest uncertainties.
             </p>
           </div>

@@ -12,7 +12,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
-  const limited = checkGeneralRateLimit(req);
+  const limited = await checkGeneralRateLimit(req);
   if (limited) return limited;
 
   const { searchParams } = new URL(req.url);

@@ -68,39 +68,74 @@ export const CURRENCY_RATES_FROM_NPR: Record<DisplayCurrency, { rate: number; sy
   AUD: { rate: 1 / 88, symbol: 'A$', decimals: 0 },
 };
 
+export const NEPAL_TIMEZONE = 'Asia/Kathmandu';
+export const NEPAL_LOCALE = 'en-US';
+
+export const MONTHS_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
+
+export type MonthShort = (typeof MONTHS_SHORT)[number];
+
+export function getNepalCurrentMonth(now: Date | number | string = new Date()): MonthShort {
+  const d = now instanceof Date ? now : new Date(now);
+  if (!Number.isFinite(d.getTime())) return 'Dec';
+  const monthNumStr = new Intl.DateTimeFormat(NEPAL_LOCALE, {
+    month: 'numeric',
+    timeZone: NEPAL_TIMEZONE,
+  }).format(d);
+  const idx = Number(monthNumStr) - 1;
+  return MONTHS_SHORT[idx] ?? 'Dec';
+}
+
+export function compareStringsDeterministic(a: string, b: string): number {
+  return a.localeCompare(b, NEPAL_LOCALE);
+}
+
 export function formatCurrency(amountNpr: number, currency: DisplayCurrency = 'NPR'): string {
   const safe = Number.isFinite(amountNpr) ? Math.max(0, amountNpr) : 0;
   const spec = CURRENCY_RATES_FROM_NPR[currency] ?? CURRENCY_RATES_FROM_NPR.NPR;
   const converted = Math.round(safe * spec.rate);
-  return `${spec.symbol}${converted.toLocaleString('en-US')}`;
+  return `${spec.symbol}${converted.toLocaleString(NEPAL_LOCALE)}`;
 }
 
 export function formatNumber(value: number): string {
   const safe = Number.isFinite(value) ? value : 0;
-  return safe.toLocaleString('en-US');
+  return safe.toLocaleString(NEPAL_LOCALE);
 }
 
 export function formatNepalDate(value: number | string | Date): string {
   const d = value instanceof Date ? value : new Date(value);
   if (!Number.isFinite(d.getTime())) return '—';
-  return new Intl.DateTimeFormat('en-US', {
+  return new Intl.DateTimeFormat(NEPAL_LOCALE, {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
-    timeZone: 'Asia/Kathmandu',
+    timeZone: NEPAL_TIMEZONE,
   }).format(d);
 }
 
 export function formatNepalDateTime(value: number | string | Date): string {
   const d = value instanceof Date ? value : new Date(value);
   if (!Number.isFinite(d.getTime())) return '—';
-  return new Intl.DateTimeFormat('en-US', {
+  return new Intl.DateTimeFormat(NEPAL_LOCALE, {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-    timeZone: 'Asia/Kathmandu',
+    timeZone: NEPAL_TIMEZONE,
   }).format(d);
 }
 
@@ -108,16 +143,54 @@ export function safeExternalUrl(raw?: string | null): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  if (trimmed.startsWith('/')) return trimmed;
+  if (/[\x00-\x1f\x7f\\<>]/.test(trimmed)) return null;
+  if (trimmed.startsWith('/')) {
+    // Reject protocol-relative URLs (//evil.com), backslash prefixes (/\evil.com), and traversal (..)
+    if (trimmed.startsWith('//') || trimmed.startsWith('/\\') || trimmed.includes('..')) {
+      return null;
+    }
+    return trimmed;
+  }
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      if (parsed.username || parsed.password) return null;
       return parsed.toString();
     }
     return null;
   } catch {
     return null;
   }
+}
+
+export function safeExternalHttpUrl(raw?: string | null): string | null {
+  const safe = safeExternalUrl(raw);
+  if (!safe || safe.startsWith('/')) return null;
+  return safe;
+}
+
+const ALLOWED_ROOT_IMAGE_PATHS = new Set([
+  '/icon.svg',
+  '/apple-touch-icon.png',
+  '/pwa-192x192.png',
+  '/pwa-512x512.png',
+  '/pwa-maskable-512x512.png',
+]);
+
+export function safeImageUrl(raw?: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || /["'`\s]/.test(trimmed)) return null;
+  const safe = safeExternalUrl(trimmed);
+  if (!safe) return null;
+  if (safe.startsWith('/')) {
+    if (ALLOWED_ROOT_IMAGE_PATHS.has(safe)) return safe;
+    if (/^\/images\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/.test(safe) && !safe.endsWith('/')) {
+      return safe;
+    }
+    return null;
+  }
+  return safe;
 }
 
 export const SEED_DESTINATIONS: Destination[] = [

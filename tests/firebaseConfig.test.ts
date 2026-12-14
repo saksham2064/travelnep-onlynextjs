@@ -119,6 +119,7 @@ test('resolveFirebaseProjectMeta prioritizes complete env vars atomically and fa
   );
   assert.equal(prodMeta.projectId, 'travelnep-prod');
   assert.equal(prodMeta.databaseId, 'custom-prod-db');
+  assert.equal(prodMeta.apiKey, 'AIzaProdKey');
 
   // 2. Partial env vars (e.g. only projectId or missing appId) do NOT mix projects — fallback atomically to applet config
   const partialMeta = resolveFirebaseProjectMeta(
@@ -130,6 +131,7 @@ test('resolveFirebaseProjectMeta prioritizes complete env vars atomically and fa
   );
   assert.equal(partialMeta.projectId, 'ai-studio-proj');
   assert.equal(partialMeta.databaseId, 'ai-studio-db');
+  assert.equal(partialMeta.apiKey, 'AIzaAppletKey');
 
   // 3. Google Analytics G-XXXXXX measurement IDs must be rejected in both env and applet config
   const gaEnvMeta = resolveFirebaseProjectMeta(
@@ -169,6 +171,7 @@ test('resolveFirebaseProjectMeta prioritizes complete env vars atomically and fa
   );
   assert.equal(aiStudioMeta.projectId, 'ai-studio-proj');
   assert.equal(aiStudioMeta.databaseId, 'ai-studio-db');
+  assert.equal(aiStudioMeta.apiKey, 'AIzaAppletKey');
 });
 
 test('getFirebaseProjectMeta uses complete env vars before firebase-applet-config.json and falls back when env vars are unset', () => {
@@ -278,7 +281,7 @@ test('initializeWalletRest accepts only HTTP 200 or 409 and rejects 400/403/500/
         fields: {
           plan_tier: { stringValue: 'free' },
           region_currency: { stringValue: 'USD' },
-          free_credits_balance: { integerValue: '50' },
+          free_credits_balance: { integerValue: '15' },
           paid_credits_balance: { integerValue: '0' },
         },
       }),
@@ -293,7 +296,7 @@ test('initializeWalletRest accepts only HTTP 200 or 409 and rejects 400/403/500/
       return calls === 1 ? new Response('{}', { status: 200 }) : wallet200();
     });
     assert.equal(snap200.exists, true);
-    assert.equal(snap200.credits_balance, 50);
+    assert.equal(snap200.credits_balance, 15);
 
     // 409 ALREADY_EXISTS succeeds idempotently and reads back existing wallet
     calls = 0;
@@ -302,7 +305,7 @@ test('initializeWalletRest accepts only HTTP 200 or 409 and rejects 400/403/500/
       return calls === 1 ? new Response('Already exists', { status: 409 }) : wallet200();
     });
     assert.equal(snap409.exists, true);
-    assert.equal(snap409.credits_balance, 50);
+    assert.equal(snap409.credits_balance, 15);
 
     // Unexpected statuses including 400 must throw
     for (const status of [201, 400, 401, 403, 404, 412, 500]) {

@@ -1,12 +1,17 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Loader2, Trash2, Upload } from 'lucide-react';
+import { safeImageUrl } from '../data/nepalData.ts';
 import { useWallet } from '../context/WalletContext.tsx';
 import { SafeImage } from './SafeImage.tsx';
 
 interface CloudinaryImageUploaderProps {
-  folder: 'nepal-companion/businesses' | 'nepal-companion/destinations' | 'nepal-companion/billing';
+  folder:
+    | 'nepal-companion/businesses'
+    | 'nepal-companion/destinations'
+    | 'nepal-companion/stories'
+    | 'nepal-companion/billing';
   imageUrl: string;
   imagePublicId?: string;
   label?: string;
@@ -29,6 +34,10 @@ export const CloudinaryImageUploader: React.FC<CloudinaryImageUploaderProps> = (
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [manualUrl, setManualUrl] = useState(imageUrl);
+
+  useEffect(() => {
+    setManualUrl(imageUrl);
+  }, [imageUrl]);
 
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -83,13 +92,14 @@ export const CloudinaryImageUploader: React.FC<CloudinaryImageUploaderProps> = (
         public_id?: string;
         error?: { message?: string };
       };
-      if (!uploadRes.ok || !uploadJson.secure_url) {
-        setError(uploadJson.error?.message || 'Cloudinary upload failed.');
+      const safeUploaded = safeImageUrl(uploadJson.secure_url);
+      if (!uploadRes.ok || !safeUploaded) {
+        setError(uploadJson.error?.message || 'Cloudinary upload returned an invalid image URL.');
         return;
       }
 
-      setManualUrl(uploadJson.secure_url);
-      onChange({ imageUrl: uploadJson.secure_url, imagePublicId: uploadJson.public_id });
+      setManualUrl(safeUploaded);
+      onChange({ imageUrl: safeUploaded, imagePublicId: uploadJson.public_id });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Upload failed.');
     } finally {
@@ -172,17 +182,23 @@ export const CloudinaryImageUploader: React.FC<CloudinaryImageUploaderProps> = (
           </div>
 
           <input
-            type="url"
+            type="text"
             value={manualUrl}
             onChange={(e) => {
               const v = e.target.value;
               setManualUrl(v);
+              setError(null);
               onChange({ imageUrl: v.trim(), imagePublicId });
             }}
-            placeholder="Or paste an https://res.cloudinary.com/... image URL"
+            placeholder="Or paste an https://res.cloudinary.com/... or /images/... path"
             className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400"
           />
 
+          {manualUrl.trim() && !safeImageUrl(manualUrl.trim()) && (
+            <p className="text-xs text-red-700">
+              Image URL must use https://, http://, or an /images/... path.
+            </p>
+          )}
           {error && <p className="text-xs text-red-700">{error}</p>}
         </div>
       </div>

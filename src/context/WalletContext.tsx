@@ -217,7 +217,10 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       },
       (err) => {
         setWalletLoading(false);
-        handleFirestoreError(err, OperationType.GET, `user_wallets/${uid}`);
+        console.warn('Wallet listener notice:', err instanceof Error ? err.message : String(err));
+        if (auth.currentUser) {
+          setWalletInitError('Could not load your credit wallet right now. Retry to check again.');
+        }
       }
     );
 
@@ -230,7 +233,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setUpgradeRequests(list);
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'pro_upgrade_requests');
+        console.warn('Upgrade request listener notice:', err instanceof Error ? err.message : String(err));
       }
     );
 
@@ -252,7 +255,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setCustomPrompts(list.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)));
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'custom_prompts');
+        console.warn('Custom prompts listener notice:', err instanceof Error ? err.message : String(err));
       }
     );
 
@@ -278,7 +281,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setAdminUpgradeRequests(list);
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'pro_upgrade_requests');
+        console.warn('Admin upgrade request listener notice:', err instanceof Error ? err.message : String(err));
       }
     );
     return unsub;
@@ -357,7 +360,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return performWalletInit(true);
   }, [performWalletInit]);
 
-  // Auto-initialize 50 welcome credits once per verified user when wallet is missing.
+  // Auto-initialize 15 welcome credits once per verified user when wallet is missing.
   // If auto-init fails, walletInitError prevents a tight retry loop while allowing manual retryWalletInit().
   useEffect(() => {
     if (!authReady || !user || !user.emailVerified || walletLoading || wallet || walletInitError) return;
@@ -374,41 +377,56 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const claimDailyCredits = useCallback(
     async (silent = false): Promise<number> => {
       if (!auth.currentUser || !wallet) return 0;
-      const check = computeDailyClaim(
-        wallet.free_credits_balance,
-        wallet.last_daily_claim,
-        Date.now()
-      );
-      if (!check.eligible || check.added <= 0) {
-        if (!silent) {
-          showToast(
-            check.reason === 'bucket_full'
-              ? 'Your free daily bucket is already full (100/100 credits).'
-              : 'Daily bonus is on its 24-hour cooldown.',
-            'neutral'
-          );
-        }
-        return 0;
-      }
-
-      const nextTotal = check.nextFree + wallet.paid_credits_balance;
+      const currentUid = auth.currentUser.uid;
       try {
-        await updateDoc(doc(db, 'user_wallets', auth.currentUser.uid), {
-          free_credits_balance: check.nextFree,
-          credits_balance: nextTotal,
-          last_daily_claim: serverTimestamp(),
-          updatedAt: serverTimestamp(),
+        const ref = doc(db, 'user_wallets', currentUid);
+        const result = await runTransaction(db, async (tx) => {
+          const snap = await tx.get(ref);
+          if (!snap.exists()) {
+            return { added: 0, nextFree: 0, reason: 'missing' as const };
+          }
+          const cur = normalizeWallet(currentUid, snap.data() as Record<string, unknown>);
+          const check = computeDailyClaim(
+            cur.free_credits_balance,
+            cur.last_daily_claim,
+            Date.now()
+          );
+          if (!check.eligible || check.added <= 0) {
+            return { added: 0, nextFree: cur.free_credits_balance, reason: check.reason };
+          }
+          const nextTotal = check.nextFree + cur.paid_credits_balance;
+          tx.update(ref, {
+            free_credits_balance: check.nextFree,
+            credits_balance: nextTotal,
+            last_daily_claim: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          return { added: check.added, nextFree: check.nextFree, reason: 'eligible' as const };
         });
+
+        if (result.added <= 0) {
+          if (!silent && result.reason !== 'missing') {
+            showToast(
+              result.reason === 'bucket_full'
+                ? 'Your free daily bucket is already full (100/100 credits).'
+                : 'Daily bonus is on its 24-hour cooldown.',
+              'neutral'
+            );
+          }
+          return 0;
+        }
+
         setCreditNoticeBanner(
-          `Daily login bonus claimed — +${check.added} free AI credits added (${check.nextFree}/100 free bucket).`
+          `Daily login bonus claimed — +${result.added} free AI credits added (${result.nextFree}/100 free bucket).`
         );
         if (!silent) {
-          showToast(`Claimed +${check.added} daily login credits.`, 'success');
+          showToast(`Claimed +${result.added} daily login credits.`, 'success');
         }
-        return check.added;
+        return result.added;
       } catch (err) {
+        console.warn('Daily claim notice:', err instanceof Error ? err.message : String(err));
         if (!silent) {
-          handleFirestoreError(err, OperationType.UPDATE, `user_wallets/${auth.currentUser.uid}`);
+          showToast('Could not claim your daily bonus right now. Please try again.', 'error');
         }
         return 0;
       }
@@ -416,7 +434,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [wallet, showToast]
   );
 
-  // Auto-claim daily +10 bonus once per session if eligible
+  // Auto-claim daily +3 bonus once per session if eligible
   useEffect(() => {
     if (!uid || !wallet || !dailyClaimState?.eligible) return;
     if (autoClaimAttemptedForUid.current === uid) return;
@@ -446,10 +464,11 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `user_wallets/${auth.currentUser.uid}`);
+        console.warn('Billing currency update notice:', err instanceof Error ? err.message : String(err));
+        showToast('Could not update billing currency preference right now.', 'error');
       }
     },
-    [wallet]
+    [showToast, wallet]
   );
 
   const submitUpgradeRequest = useCallback(
@@ -594,7 +613,8 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         await deleteDoc(doc(db, 'custom_prompts', id));
         showToast('Removed saved persona.', 'neutral');
       } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `custom_prompts/${id}`);
+        console.warn('Delete custom prompt notice:', err instanceof Error ? err.message : String(err));
+        showToast('Could not remove saved persona right now.', 'error');
       }
     },
     [showToast]

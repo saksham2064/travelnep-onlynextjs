@@ -14,7 +14,7 @@ import {
   Star,
   Trash2,
 } from 'lucide-react';
-import { formatCurrency, safeExternalUrl } from '../data/nepalData.ts';
+import { formatCurrency, safeExternalHttpUrl } from '../data/nepalData.ts';
 import { useApp } from '../context/AppContext.tsx';
 import { NepalMap } from '../components/NepalMap.tsx';
 import { SafeImage } from '../components/SafeImage.tsx';
@@ -225,7 +225,7 @@ export const DirectoryView: React.FC<{ initialDestinationSlug?: string }> = ({
                 r.targetId === b.id &&
                 r.moderationStatus === 'approved'
             );
-            const safeBook = safeExternalUrl(b.bookingUrl);
+            const safeBook = safeExternalHttpUrl(b.bookingUrl);
             const cleanWa = b.whatsapp.replace(/[^0-9]/g, '');
 
             const canDelete = Boolean(

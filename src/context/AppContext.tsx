@@ -12,8 +12,10 @@ import React, {
 import { usePathname, useRouter } from 'next/navigation';
 import {
   browserLocalPersistence,
+  getIdTokenResult,
   getRedirectResult,
   onAuthStateChanged,
+  reauthenticateWithPopup,
   setPersistence,
   signInWithPopup,
   signInWithRedirect,
@@ -25,7 +27,6 @@ import {
   deleteDoc,
   doc,
   getDoc,
-  getDocs,
   limit,
   onSnapshot,
   query,
@@ -34,7 +35,10 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
+import { clearLocalUserStorage } from '../lib/accountCleanup.ts';
 import {
+  safeExternalHttpUrl,
+  safeImageUrl,
   SEED_BUSINESSES,
   SEED_DESTINATIONS,
   SEED_REPORTS,
@@ -50,17 +54,25 @@ import {
   type GoogleAuthIntent,
 } from '../lib/authHelpers.ts';
 import {
+  buildPartialDestinationPatch,
+  mergeDestinationRecord,
+  normalizeSlugInput,
+  serializeDestinationForFirestore,
+  validateDestinationInput,
+} from '../lib/destinationPersistence.ts';
+import {
   auth,
-  BOOTSTRAP_ADMIN_EMAIL,
   db,
   googleProvider,
   handleFirestoreError,
+  isBootstrapAdminEmail,
   OperationType,
 } from '../lib/firebase.ts';
 import {
   clearOfflineQueue,
   deleteOfflineDestination,
   deleteOfflineTrip,
+  deleteQueuedAction,
   enqueueOfflineAction,
   getAllOfflineDestinations,
   getAllOfflineTrips,
@@ -68,12 +80,24 @@ import {
   putOfflineDestination,
   putOfflineTrip,
 } from '../lib/offlineDb.ts';
+import { SEED_STORIES } from '../data/seedStories.ts';
+import {
+  normalizeStorySlug,
+  parseStoryBodyToSections,
+  serializeTravelStoryForFirestore,
+  validateTravelStoryInput,
+} from '../lib/communityPersistence.ts';
 import type {
   AppRoute,
   AuditLog,
   Business,
+  CommentModerationStatus,
   ConditionReport,
+  ContactRequest,
+  ContactRequestStatus,
   Destination,
+  FeedbackStatus,
+  FeedbackSubmission,
   ModerationStatus,
   OfflineDestinationRecord,
   OfflineQueuedAction,
@@ -82,6 +106,9 @@ import type {
   ReportStatus,
   Review,
   SavedDestination,
+  StoryComment,
+  StoryStatus,
+  TravelStory,
   Trip,
   UserProfile,
   VerificationStatus,
@@ -128,6 +155,13 @@ function parseRouteFromPath(
   if (pathname === '/assistant') {
     return { page: 'assistant', prompt: params?.get('prompt') || undefined };
   }
+  if (pathname === '/stories') return { page: 'stories' };
+  if (pathname.startsWith('/stories/')) {
+    const slug = decodeURIComponent(pathname.slice('/stories/'.length)).trim();
+    return slug ? { page: 'storyDetail', slug } : { page: 'stories' };
+  }
+  if (pathname === '/contact') return { page: 'contact' };
+  if (pathname === '/feedback') return { page: 'feedback' };
   if (pathname === '/offline') return { page: 'offline' };
   if (pathname === '/business') return { page: 'business' };
   if (pathname === '/admin') return { page: 'admin' };
@@ -162,6 +196,14 @@ function routeToUrl(route: AppRoute): string {
       return `/directory/${encodeURIComponent(route.id)}`;
     case 'assistant':
       return route.prompt ? `/assistant?prompt=${encodeURIComponent(route.prompt)}` : '/assistant';
+    case 'stories':
+      return '/stories';
+    case 'storyDetail':
+      return `/stories/${encodeURIComponent(route.slug)}`;
+    case 'contact':
+      return '/contact';
+    case 'feedback':
+      return '/feedback';
     case 'offline':
       return '/offline';
     case 'business':
@@ -196,11 +238,12 @@ interface AppContextValue {
   signUpWithGoogle: (options?: { redirectPath?: string }) => Promise<void>;
   signOutUser: () => Promise<void>;
   saveUserProfile: (patch: Partial<UserProfile>) => Promise<void>;
-  deleteAccountData: () => Promise<void>;
+  deleteAccountData: (confirmText?: string) => Promise<void>;
 
   destinations: Destination[];
   fsDestinationSlugs: string[];
   upsertDestination: (dest: Destination) => Promise<void>;
+  patchDestination: (slug: string, patch: Partial<Destination>) => Promise<void>;
   deleteDestination: (slug: string) => Promise<void>;
 
   businesses: Business[];
@@ -279,6 +322,31 @@ interface AppContextValue {
   auditLogs: AuditLog[];
   logAdminAction: (action: string, targetCollection: string, targetId: string, summary: string) => Promise<void>;
 
+  stories: TravelStory[];
+  adminStories: TravelStory[];
+  fsStorySlugs: string[];
+  upsertStory: (story: TravelStory) => Promise<void>;
+  setStoryStatus: (slug: string, status: StoryStatus) => Promise<void>;
+  deleteStory: (slug: string) => Promise<void>;
+
+  adminStoryComments: StoryComment[];
+  moderateStoryComment: (id: string, status: CommentModerationStatus) => Promise<void>;
+  deleteStoryComment: (id: string) => Promise<void>;
+
+  adminContactRequests: ContactRequest[];
+  updateContactRequestStatus: (
+    id: string,
+    patch: { status: ContactRequestStatus; adminNotes: string }
+  ) => Promise<void>;
+  deleteContactRequest: (id: string) => Promise<void>;
+
+  adminFeedbackSubmissions: FeedbackSubmission[];
+  updateFeedbackStatus: (
+    id: string,
+    patch: { status: FeedbackStatus; adminNotes: string }
+  ) => Promise<void>;
+  deleteFeedbackSubmission: (id: string) => Promise<void>;
+
   offlineDestinations: OfflineDestinationRecord[];
   offlineTrips: OfflineTripRecord[];
   queuedActions: OfflineQueuedAction[];
@@ -334,6 +402,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [fsReviews, setFsReviews] = useState<Review[]>([]);
   const [fsReports, setFsReports] = useState<ConditionReport[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [fsPublishedStories, setFsPublishedStories] = useState<TravelStory[]>([]);
+  const [fsAdminStories, setFsAdminStories] = useState<TravelStory[]>([]);
+  const [adminStoryComments, setAdminStoryComments] = useState<StoryComment[]>([]);
+  const [adminContactRequests, setAdminContactRequests] = useState<ContactRequest[]>([]);
+  const [adminFeedbackSubmissions, setAdminFeedbackSubmissions] = useState<FeedbackSubmission[]>([]);
 
   const [offlineDestinations, setOfflineDestinations] = useState<OfflineDestinationRecord[]>([]);
   const [offlineTrips, setOfflineTrips] = useState<OfflineTripRecord[]>([]);
@@ -391,11 +464,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return unsub;
   }, []);
 
-  const isBootstrapAdmin = Boolean(
-    user?.emailVerified &&
-      user.email &&
-      user.email.trim().toLowerCase() === BOOTSTRAP_ADMIN_EMAIL
-  );
+  const isBootstrapAdmin = isBootstrapAdminEmail(user?.email, user?.emailVerified);
   const isAdmin = isBootstrapAdmin || adminDocExists;
 
   const uid = user?.uid ?? null;
@@ -422,7 +491,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     if (!authReady) return;
     const unsubDest = onSnapshot(
-      query(collection(db, 'destinations'), limit(200)),
+      query(
+        collection(db, 'destinations'),
+        where('budgetTier', 'in', ['budget', 'mid-range', 'luxury']),
+        limit(200)
+      ),
       (snap) => {
         setFsDestinations(snap.docs.map((d) => ({ ...(d.data() as Destination), slug: d.id })));
       },
@@ -466,11 +539,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     );
 
+    const unsubStories = onSnapshot(
+      query(collection(db, 'stories'), where('status', '==', 'published'), limit(60)),
+      (snap) => {
+        setFsPublishedStories(
+          snap.docs.map((d) => {
+            const raw = d.data() as TravelStory;
+            return {
+              ...raw,
+              id: d.id,
+              slug: d.id,
+              sections: parseStoryBodyToSections(raw.bodyText || ''),
+            };
+          })
+        );
+      },
+      (err) => {
+        console.warn('Stories read notice:', err.message);
+      }
+    );
+
     return () => {
       unsubDest();
       unsubBiz();
       unsubReviews();
       unsubReports();
+      unsubStories();
     };
   }, [authReady]);
 
@@ -488,7 +582,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       },
       (err) => {
-        handleFirestoreError(err, OperationType.GET, `users/${uid}`);
+        console.warn('Profile listener notice:', err instanceof Error ? err.message : String(err));
       }
     );
 
@@ -498,7 +592,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setTrips(snap.docs.map((d) => ({ ...(d.data() as Trip), id: d.id })));
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'trips');
+        console.warn('Trips listener notice:', err instanceof Error ? err.message : String(err));
       }
     );
 
@@ -508,7 +602,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSavedRecords(snap.docs.map((d) => ({ ...(d.data() as SavedDestination), id: d.id })));
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'savedDestinations');
+        console.warn('Saved destinations listener notice:', err instanceof Error ? err.message : String(err));
       }
     );
 
@@ -518,7 +612,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setFsOwnedBusinesses(snap.docs.map((d) => ({ ...(d.data() as Business), id: d.id })));
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'businesses');
+        console.warn('Owned businesses listener notice:', err instanceof Error ? err.message : String(err));
       }
     );
 
@@ -535,6 +629,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!authReady || !uid || !isVerifiedSignedIn || !isAdmin) {
       setFsAllBusinesses([]);
       setAuditLogs([]);
+      setFsAdminStories([]);
+      setAdminStoryComments([]);
+      setAdminContactRequests([]);
+      setAdminFeedbackSubmissions([]);
       return;
     }
 
@@ -544,7 +642,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setFsAllBusinesses(snap.docs.map((d) => ({ ...(d.data() as Business), id: d.id })));
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'businesses');
+        console.warn('Admin businesses listener notice:', err instanceof Error ? err.message : String(err));
       }
     );
 
@@ -554,7 +652,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setFsReviews(snap.docs.map((d) => ({ ...(d.data() as Review), id: d.id })));
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'reviews');
+        console.warn('Admin reviews listener notice:', err instanceof Error ? err.message : String(err));
       }
     );
 
@@ -564,7 +662,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setFsReports(snap.docs.map((d) => ({ ...(d.data() as ConditionReport), id: d.id })));
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'reports');
+        console.warn('Admin reports listener notice:', err instanceof Error ? err.message : String(err));
       }
     );
 
@@ -580,7 +678,75 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setAuditLogs(list);
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'auditLogs');
+        console.warn('Admin audit logs listener notice:', err instanceof Error ? err.message : String(err));
+      }
+    );
+
+    const unsubAdminStories = onSnapshot(
+      query(collection(db, 'stories'), limit(80)),
+      (snap) => {
+        setFsAdminStories(
+          snap.docs.map((d) => {
+            const raw = d.data() as TravelStory;
+            return {
+              ...raw,
+              id: d.id,
+              slug: d.id,
+              sections: parseStoryBodyToSections(raw.bodyText || ''),
+            };
+          })
+        );
+      },
+      (err) => {
+        console.warn('Admin stories listener notice:', err instanceof Error ? err.message : String(err));
+      }
+    );
+
+    const unsubAdminComments = onSnapshot(
+      query(collection(db, 'story_comments'), limit(120)),
+      (snap) => {
+        const list = snap.docs.map((d) => ({ ...(d.data() as StoryComment), id: d.id }));
+        list.sort((a, b) => {
+          const at = (a.createdAt as { seconds?: number })?.seconds ?? 0;
+          const bt = (b.createdAt as { seconds?: number })?.seconds ?? 0;
+          return bt - at;
+        });
+        setAdminStoryComments(list);
+      },
+      (err) => {
+        console.warn('Admin story comments listener notice:', err instanceof Error ? err.message : String(err));
+      }
+    );
+
+    const unsubAdminContact = onSnapshot(
+      query(collection(db, 'contact_requests'), limit(100)),
+      (snap) => {
+        const list = snap.docs.map((d) => ({ ...(d.data() as ContactRequest), id: d.id }));
+        list.sort((a, b) => {
+          const at = (a.createdAt as { seconds?: number })?.seconds ?? 0;
+          const bt = (b.createdAt as { seconds?: number })?.seconds ?? 0;
+          return bt - at;
+        });
+        setAdminContactRequests(list);
+      },
+      (err) => {
+        console.warn('Admin contact requests listener notice:', err instanceof Error ? err.message : String(err));
+      }
+    );
+
+    const unsubAdminFeedback = onSnapshot(
+      query(collection(db, 'feedback_submissions'), limit(100)),
+      (snap) => {
+        const list = snap.docs.map((d) => ({ ...(d.data() as FeedbackSubmission), id: d.id }));
+        list.sort((a, b) => {
+          const at = (a.createdAt as { seconds?: number })?.seconds ?? 0;
+          const bt = (b.createdAt as { seconds?: number })?.seconds ?? 0;
+          return bt - at;
+        });
+        setAdminFeedbackSubmissions(list);
+      },
+      (err) => {
+        console.warn('Admin feedback listener notice:', err instanceof Error ? err.message : String(err));
       }
     );
 
@@ -589,8 +755,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubAllReviews();
       unsubAllReports();
       unsubAudit();
+      unsubAdminStories();
+      unsubAdminComments();
+      unsubAdminContact();
+      unsubAdminFeedback();
     };
-  }, [authReady, uid, isAdmin]);
+  }, [authReady, uid, isVerifiedSignedIn, isAdmin]);
 
   // Merge Firestore destinations on top of authoritative seed records
   const destinations = useMemo(() => {
@@ -598,7 +768,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     for (const d of SEED_DESTINATIONS) map.set(d.slug, d);
     for (const d of fsDestinations) {
       const base = map.get(d.slug);
-      map.set(d.slug, base ? { ...base, ...d } : d);
+      map.set(d.slug, mergeDestinationRecord(base, d));
     }
     return Array.from(map.values());
   }, [fsDestinations]);
@@ -636,6 +806,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     () => savedRecords.map((r) => r.destinationSlug),
     [savedRecords]
   );
+
+  const stories = useMemo(() => {
+    const map = new Map<string, TravelStory>();
+    for (const s of SEED_STORIES) {
+      if (s.status === 'published') map.set(s.slug, s);
+    }
+    for (const s of fsPublishedStories) {
+      if (s.status === 'published') {
+        const base = map.get(s.slug);
+        map.set(s.slug, base ? { ...base, ...s, isSeed: base.isSeed } : s);
+      }
+    }
+    return Array.from(map.values()).sort(
+      (a, b) => b.publishedAt.localeCompare(a.publishedAt) || a.title.localeCompare(b.title)
+    );
+  }, [fsPublishedStories]);
+
+  const adminStories = useMemo(() => {
+    const map = new Map<string, TravelStory>();
+    for (const s of SEED_STORIES) map.set(s.slug, s);
+    for (const s of fsAdminStories) {
+      const base = map.get(s.slug);
+      map.set(s.slug, base ? { ...base, ...s, isSeed: base.isSeed } : s);
+    }
+    return Array.from(map.values()).sort(
+      (a, b) => b.publishedAt.localeCompare(a.publishedAt) || a.title.localeCompare(b.title)
+    );
+  }, [fsAdminStories]);
+
+  const fsStorySlugs = useMemo(() => fsAdminStories.map((s) => s.slug), [fsAdminStories]);
 
   const ensureUserProfileDoc = useCallback(
     async (signedInUser: User): Promise<{ isNewUser: boolean }> => {
@@ -726,14 +926,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } else if (intent === 'signup') {
         showToast(
           isNewUser
-            ? 'Account created with Google! Your 50 free welcome credits are activating.'
+            ? 'Account created with Google! Your 15 free welcome credits are activating.'
             : 'Welcome back — signed in to your existing Nepal Companion account.',
           'success'
         );
       } else {
         showToast(
           isNewUser
-            ? 'Signed in with Google! Your 50 free welcome credits are activating.'
+            ? 'Signed in with Google! Your 15 free welcome credits are activating.'
             : 'Signed in with Google.',
           'success'
         );
@@ -969,91 +1169,160 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [showToast]
   );
 
-  const deleteAccountData = useCallback(async () => {
-    if (!auth.currentUser) return;
-    const myUid = auth.currentUser.uid;
-    try {
-      const myTrips = await getDocs(query(collection(db, 'trips'), where('ownerId', '==', myUid), limit(50)));
-      for (const d of myTrips.docs) await deleteDoc(d.ref);
+  const deleteAccountData = useCallback(
+    async (confirmText = 'DELETE') => {
+      if (!auth.currentUser) {
+        throw new Error('Sign in with Google to delete your account.');
+      }
+      try {
+        const tokenRes = await getIdTokenResult(auth.currentUser);
+        const authMs = tokenRes.authTime ? Date.parse(tokenRes.authTime) : 0;
+        if (!Number.isFinite(authMs) || Date.now() - authMs > 4 * 60 * 1000) {
+          await reauthenticateWithPopup(auth.currentUser, googleProvider);
+        }
 
-      const mySaved = await getDocs(
-        query(collection(db, 'savedDestinations'), where('userId', '==', myUid), limit(80))
-      );
-      for (const d of mySaved.docs) await deleteDoc(d.ref);
+        const sendDelete = async () => {
+          if (!auth.currentUser) {
+            throw new Error('Sign-in session expired. Please sign in and retry.');
+          }
+          const freshToken = await auth.currentUser.getIdToken(true);
+          const res = await fetch('/api/v1/account/delete', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${freshToken}`,
+            },
+            body: JSON.stringify({ confirmText }),
+          });
+          const payload = (await res.json().catch(() => null)) as {
+            ok?: boolean;
+            code?: string;
+            error?: string;
+          } | null;
+          return { res, payload };
+        };
 
-      const myPrompts = await getDocs(
-        query(collection(db, 'custom_prompts'), where('owner_id', '==', myUid), limit(50))
-      );
-      for (const d of myPrompts.docs) await deleteDoc(d.ref);
+        let attempt = await sendDelete();
+        if (attempt.res.status === 403 && attempt.payload?.code === 'REAUTH_REQUIRED') {
+          await reauthenticateWithPopup(auth.currentUser, googleProvider);
+          attempt = await sendDelete();
+        }
 
-      await deleteDoc(doc(db, 'users', myUid));
-      await signOut(auth);
-      showToast('Your profile, trips, bookmarks, and saved personas have been deleted.', 'success');
-      navigate({ page: 'home' });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `users/${myUid}`);
-    }
-  }, [navigate, showToast]);
+        if (!attempt.res.ok || !attempt.payload?.ok) {
+          const message =
+            attempt.payload?.error ||
+            'Account deletion could not be completed. Your account remains active so you can retry.';
+          showToast(message, 'error');
+          throw new Error(message);
+        }
+
+        await clearLocalUserStorage();
+        setProfile(null);
+        setTrips([]);
+        setSavedRecords([]);
+        setFsOwnedBusinesses([]);
+        setActivePlannerTrip(null);
+        await refreshOfflineVault();
+        await signOut(auth).catch(() => {});
+        showToast(
+          'Your account, personal data, listings, and uploaded images have been deleted.',
+          'success'
+        );
+        navigate({ page: 'home' });
+      } catch (err) {
+        const authErr = classifyFirebaseAuthError(err);
+        if (err instanceof Error && (err.message.includes('popup') || err.message.includes('auth/'))) {
+          showToast(authErr.message, 'warning');
+          throw new Error(authErr.message);
+        }
+        throw err instanceof Error ? err : new Error('Account deletion failed.');
+      }
+    },
+    [navigate, refreshOfflineVault, showToast]
+  );
 
   const upsertDestination = useCallback(
     async (dest: Destination) => {
-      if (!auth.currentUser || !isAdmin) return;
-      const cleanSlug = dest.slug.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-');
-      const payload: Record<string, unknown> = {
-        slug: cleanSlug,
-        name: dest.name.trim().slice(0, 140),
-        region: dest.region.trim().slice(0, 80),
-        category: dest.category.trim().slice(0, 60),
-        climate: dest.climate.trim().slice(0, 60),
-        shortDescription: dest.shortDescription.trim().slice(0, 360),
-        description: dest.description.trim().slice(0, 4000),
-        imageUrl: (dest.imageUrl || '').trim().slice(0, 1000),
-        lat: Number(dest.lat),
-        lng: Number(dest.lng),
-        elevationM: Math.max(50, Math.min(8850, Math.round(Number(dest.elevationM) || 1400))),
-        budgetTier: dest.budgetTier,
-        minDailyNpr: Math.max(0, Math.round(Number(dest.minDailyNpr) || 0)),
-        maxDailyNpr: Math.max(
-          Math.round(Number(dest.minDailyNpr) || 0),
-          Math.round(Number(dest.maxDailyNpr) || 0)
-        ),
-        recommendedDays: Math.max(1, Math.min(30, Math.round(Number(dest.recommendedDays) || 3))),
-        visitDurationLabel: dest.visitDurationLabel.trim().slice(0, 60),
-        difficulty: dest.difficulty.trim().slice(0, 40),
-        bestMonths: dest.bestMonths.slice(0, 12),
-        tags: dest.tags.slice(0, 20),
-        thingsToDo: dest.thingsToDo.slice(0, 20),
-        howToReach: dest.howToReach.trim().slice(0, 1000),
-        travelRequirements: dest.travelRequirements.trim().slice(0, 1000),
-        entryFeeNote: dest.entryFeeNote.trim().slice(0, 600),
-        nearbySlugs: dest.nearbySlugs.slice(0, 10),
-        rating: Math.max(
-          0,
-          Math.min(5, Number.isFinite(Number(dest.rating)) ? Number(dest.rating) : 0)
-        ),
-        popularityScore: Math.max(0, Math.min(100, Math.round(Number(dest.popularityScore) || 75))),
-        featured: Boolean(dest.featured),
-        sourceName: dest.sourceName.trim().slice(0, 160),
-        lastVerifiedAt: dest.lastVerifiedAt.trim().slice(0, 40),
-        updatedAt: serverTimestamp(),
-      };
-      if (dest.imagePublicId) {
-        payload.imagePublicId = dest.imagePublicId.slice(0, 300);
+      if (!auth.currentUser || !isAdmin) {
+        const msg = 'Verified administrator access is required to save destinations.';
+        showToast(msg, 'error');
+        throw new Error(msg);
       }
+      const validationError = validateDestinationInput(dest);
+      if (validationError) {
+        showToast(validationError, 'warning');
+        throw new Error(validationError);
+      }
+      const cleanSlug = normalizeSlugInput(dest.slug, dest.name);
+      const existingFs = fsDestinations.find((d) => d.slug === cleanSlug);
+      const seedBase = SEED_DESTINATIONS.find((d) => d.slug === cleanSlug);
+      const payload = serializeDestinationForFirestore(
+        { ...dest, slug: cleanSlug },
+        existingFs ?? seedBase ?? null,
+        serverTimestamp()
+      );
       try {
-        await setDoc(doc(db, 'destinations', cleanSlug), payload);
+        await setDoc(doc(db, 'destinations', cleanSlug), payload, { merge: true });
         await logAdminAction(
           'upsert_destination',
           'destinations',
           cleanSlug,
-          `Updated destination "${dest.name}" (verified ${dest.lastVerifiedAt})`
+          `Updated destination "${String(payload.name || dest.name)}" (verified ${String(payload.lastVerifiedAt || dest.lastVerifiedAt)})`
         );
-        showToast(`Saved destination "${dest.name}".`, 'success');
+        showToast(`Saved destination "${String(payload.name || dest.name)}".`, 'success');
       } catch (err) {
+        const readable = err instanceof Error ? err.message : 'Failed to save destination.';
+        showToast(`Could not save destination: ${readable}`, 'error');
         handleFirestoreError(err, OperationType.WRITE, `destinations/${cleanSlug}`);
       }
     },
-    [isAdmin, logAdminAction, showToast]
+    [fsDestinations, isAdmin, logAdminAction, showToast]
+  );
+
+  const patchDestination = useCallback(
+    async (slug: string, patch: Partial<Destination>) => {
+      if (!auth.currentUser || !isAdmin) {
+        const msg = 'Verified administrator access is required to update destinations.';
+        showToast(msg, 'error');
+        throw new Error(msg);
+      }
+      const cleanSlug = normalizeSlugInput(slug);
+      if (!cleanSlug) throw new Error('Invalid destination slug.');
+      const existingFs = fsDestinations.find((d) => d.slug === cleanSlug);
+      const seedBase = SEED_DESTINATIONS.find((d) => d.slug === cleanSlug);
+      const base = existingFs ?? seedBase;
+      if (!base) {
+        const msg = `Destination "${cleanSlug}" was not found.`;
+        showToast(msg, 'error');
+        throw new Error(msg);
+      }
+
+      try {
+        if (existingFs) {
+          const patchPayload = buildPartialDestinationPatch(existingFs, patch, serverTimestamp());
+          await updateDoc(doc(db, 'destinations', cleanSlug), patchPayload);
+        } else {
+          const fullPayload = serializeDestinationForFirestore(
+            { ...base, ...patch, slug: cleanSlug },
+            base,
+            serverTimestamp()
+          );
+          await setDoc(doc(db, 'destinations', cleanSlug), fullPayload, { merge: true });
+        }
+        await logAdminAction(
+          'patch_destination',
+          'destinations',
+          cleanSlug,
+          `Updated fields (${Object.keys(patch).join(', ')}) on "${base.name}"`
+        );
+        showToast(`Updated "${base.name}".`, 'success');
+      } catch (err) {
+        const readable = err instanceof Error ? err.message : 'Failed to update destination.';
+        showToast(`Could not update destination: ${readable}`, 'error');
+        handleFirestoreError(err, OperationType.UPDATE, `destinations/${cleanSlug}`);
+      }
+    },
+    [fsDestinations, isAdmin, logAdminAction, showToast]
   );
 
   const cleanupCloudinaryAsset = useCallback(async (publicId?: string) => {
@@ -1107,6 +1376,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const createBusiness: AppContextValue['createBusiness'] = useCallback(
     async (data) => {
       if (!auth.currentUser) throw new Error('Sign in required.');
+      const rawBookingUrl = data.bookingUrl.trim().slice(0, 500);
+      const safeBookingUrl = rawBookingUrl ? safeExternalHttpUrl(rawBookingUrl) : '';
+      if (rawBookingUrl && !safeBookingUrl) {
+        throw new Error('Booking URL must be a valid https:// or http:// URL.');
+      }
+      const rawImageUrl = data.imageUrl.trim().slice(0, 1000);
+      const safeImage = rawImageUrl ? safeImageUrl(rawImageUrl) : '';
+      if (rawImageUrl && !safeImage) {
+        throw new Error('Image URL must be an https://, http://, or /images/... path.');
+      }
       const id = genDocId('biz');
       const minP = Math.max(0, Math.round(Number(data.minPriceNpr) || 0));
       const maxP = Math.max(minP, Math.round(Number(data.maxPriceNpr) || minP));
@@ -1122,14 +1401,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         maxPriceNpr: maxP,
         contactPhone: data.contactPhone.trim().slice(0, 40),
         whatsapp: data.whatsapp.trim().slice(0, 40),
-        bookingUrl: data.bookingUrl.trim().slice(0, 500),
+        bookingUrl: safeBookingUrl ?? '',
         bookingInstructions: data.bookingInstructions.trim().slice(0, 600),
         openingHours: data.openingHours.trim().slice(0, 140),
         facilities: data.facilities.slice(0, 20),
         services: data.services.slice(0, 20),
         lat: Number(data.lat),
         lng: Number(data.lng),
-        imageUrl: data.imageUrl.trim().slice(0, 1000),
+        imageUrl: safeImage ?? '',
         availabilityNote: data.availabilityNote.trim().slice(0, 400),
         verificationStatus: 'pending',
         isVerified: false,
@@ -1153,6 +1432,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const updateBusiness: AppContextValue['updateBusiness'] = useCallback(
     async (id, data) => {
       if (!auth.currentUser) throw new Error('Sign in required.');
+      const rawBookingUrl = data.bookingUrl.trim().slice(0, 500);
+      const safeBookingUrl = rawBookingUrl ? safeExternalHttpUrl(rawBookingUrl) : '';
+      if (rawBookingUrl && !safeBookingUrl) {
+        throw new Error('Booking URL must be a valid https:// or http:// URL.');
+      }
+      const rawImageUrl = data.imageUrl.trim().slice(0, 1000);
+      const safeImage = rawImageUrl ? safeImageUrl(rawImageUrl) : '';
+      if (rawImageUrl && !safeImage) {
+        throw new Error('Image URL must be an https://, http://, or /images/... path.');
+      }
       const minP = Math.max(0, Math.round(Number(data.minPriceNpr) || 0));
       const maxP = Math.max(minP, Math.round(Number(data.maxPriceNpr) || minP));
       const patch: Record<string, unknown> = {
@@ -1166,14 +1455,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         maxPriceNpr: maxP,
         contactPhone: data.contactPhone.trim().slice(0, 40),
         whatsapp: data.whatsapp.trim().slice(0, 40),
-        bookingUrl: data.bookingUrl.trim().slice(0, 500),
+        bookingUrl: safeBookingUrl ?? '',
         bookingInstructions: data.bookingInstructions.trim().slice(0, 600),
         openingHours: data.openingHours.trim().slice(0, 140),
         facilities: data.facilities.slice(0, 20),
         services: data.services.slice(0, 20),
         lat: Number(data.lat),
         lng: Number(data.lng),
-        imageUrl: data.imageUrl.trim().slice(0, 1000),
+        imageUrl: safeImage ?? '',
         availabilityNote: data.availabilityNote.trim().slice(0, 400),
         verificationStatus: 'pending',
         isVerified: false,
@@ -1245,22 +1534,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const saveTrip: AppContextValue['saveTrip'] = useCallback(
     async (trip) => {
+      if (!auth.currentUser) {
+        showToast(
+          navigator.onLine
+            ? 'Sign in with Google to save itineraries to the cloud.'
+            : 'Sign in with Google while online before saving cloud itineraries.',
+          'warning'
+        );
+        throw new Error('Sign in required.');
+      }
       if (!navigator.onLine) {
-        const offlineId = trip.id || genDocId('trip');
-        const full: Trip = { ...trip, id: offlineId, ownerId: user?.uid || 'offline' };
+        const offlineId = trip.id && !trip.id.startsWith('draft-') ? trip.id : genDocId('trip');
+        const full: Trip = { ...trip, id: offlineId, ownerId: auth.currentUser.uid };
         await putOfflineTrip(full);
         await enqueueOfflineAction({
           type: 'save_trip',
-          label: `Trip saved offline: ${trip.title}`,
-          payload: { id: offlineId, title: trip.title },
+          label: `Trip queued for sync: ${trip.title}`,
+          payload: { trip: full },
         });
         await refreshOfflineVault();
-        showToast('Offline: saved trip to your IndexedDB vault and queued sync notice.', 'warning');
+        showToast('Offline: saved trip locally and queued for sync when you reconnect.', 'warning');
         return offlineId;
-      }
-      if (!auth.currentUser) {
-        showToast('Sign in with Google to save itineraries to the cloud.', 'warning');
-        throw new Error('Sign in required.');
       }
       const id = trip.id && !trip.id.startsWith('draft-') ? trip.id : genDocId('trip');
       const ref = doc(db, 'trips', id);
@@ -1285,15 +1579,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updatedAt: serverTimestamp(),
       };
       try {
-        const snap = await getDoc(ref);
-        if (snap.exists()) {
+        const alreadySaved = trips.some((t) => t.id === id);
+        if (alreadySaved) {
           await updateDoc(ref, cleanPayload);
         } else {
-          await setDoc(ref, {
-            ...cleanPayload,
-            ownerId: auth.currentUser.uid,
-            createdAt: serverTimestamp(),
-          });
+          try {
+            await setDoc(ref, {
+              ...cleanPayload,
+              ownerId: auth.currentUser.uid,
+              createdAt: serverTimestamp(),
+            });
+          } catch (createErr) {
+            const existingSnap = await getDoc(ref).catch(() => null);
+            if (existingSnap?.exists()) {
+              await updateDoc(ref, cleanPayload);
+            } else {
+              throw createErr;
+            }
+          }
         }
         showToast(`Saved trip "${cleanPayload.title}".`, 'success');
         return id;
@@ -1301,7 +1604,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         handleFirestoreError(err, OperationType.WRITE, `trips/${id}`);
       }
     },
-    [refreshOfflineVault, showToast, user?.uid]
+    [refreshOfflineVault, showToast, trips]
   );
 
   const deleteTrip = useCallback(
@@ -1440,6 +1743,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const submitReport: AppContextValue['submitReport'] = useCallback(
     async (data) => {
+      if (!auth.currentUser) {
+        showToast(
+          navigator.onLine
+            ? 'Sign in with Google to submit a condition report.'
+            : 'Sign in with Google while online before submitting condition reports.',
+          'warning'
+        );
+        return;
+      }
       if (!navigator.onLine) {
         await enqueueOfflineAction({
           type: 'report',
@@ -1447,11 +1759,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           payload: data,
         });
         await refreshOfflineVault();
-        showToast('Offline: condition report queued locally.', 'warning');
-        return;
-      }
-      if (!auth.currentUser) {
-        showToast('Sign in with Google to submit a condition report.', 'warning');
+        showToast('Offline: condition report queued and will submit automatically when online.', 'warning');
         return;
       }
       const id = genDocId('rep');
@@ -1503,6 +1811,219 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [isAdmin, logAdminAction, showToast]
   );
 
+  const upsertStory = useCallback(
+    async (story: TravelStory) => {
+      if (!auth.currentUser || !isAdmin) {
+        const msg = 'Verified administrator access is required to save Travel Stories.';
+        showToast(msg, 'error');
+        throw new Error(msg);
+      }
+      const errMsg = validateTravelStoryInput(story);
+      if (errMsg) {
+        showToast(errMsg, 'warning');
+        throw new Error(errMsg);
+      }
+      const cleanSlug = normalizeStorySlug(story.slug, story.title);
+      const storyRef = doc(db, 'stories', cleanSlug);
+      try {
+        const existingSnap = await getDoc(storyRef);
+        if (existingSnap.exists()) {
+          const payload = serializeTravelStoryForFirestore(
+            { ...story, slug: cleanSlug },
+            { updatedAtValue: serverTimestamp() }
+          );
+          await updateDoc(storyRef, payload);
+        } else {
+          const payload = serializeTravelStoryForFirestore(
+            { ...story, slug: cleanSlug },
+            { createdAtValue: serverTimestamp(), updatedAtValue: serverTimestamp() }
+          );
+          await setDoc(storyRef, payload);
+        }
+        await logAdminAction(
+          'upsert_story',
+          'stories',
+          cleanSlug,
+          `Saved story "${story.title.slice(0, 100)}" (${story.status})`
+        );
+        showToast(`Saved story "${story.title}".`, 'success');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `stories/${cleanSlug}`);
+      }
+    },
+    [isAdmin, logAdminAction, showToast]
+  );
+
+  const setStoryStatus = useCallback(
+    async (slug: string, status: StoryStatus) => {
+      if (!auth.currentUser || !isAdmin) return;
+      const cleanSlug = normalizeStorySlug(slug);
+      const target = adminStories.find((s) => s.slug === cleanSlug);
+      if (!target) return;
+      await upsertStory({ ...target, status });
+    },
+    [adminStories, isAdmin, upsertStory]
+  );
+
+  const deleteStory = useCallback(
+    async (slug: string) => {
+      if (!auth.currentUser || !isAdmin) return;
+      const cleanSlug = normalizeStorySlug(slug);
+      const existing = fsAdminStories.find((s) => s.slug === cleanSlug);
+      const isSeedOverride = SEED_STORIES.some((s) => s.slug === cleanSlug);
+      try {
+        await deleteDoc(doc(db, 'stories', cleanSlug));
+        if (existing?.coverImagePublicId) {
+          void cleanupCloudinaryAsset(existing.coverImagePublicId);
+        }
+        await logAdminAction(
+          isSeedOverride ? 'revert_story_override' : 'delete_story',
+          'stories',
+          cleanSlug,
+          isSeedOverride
+            ? `Reverted custom override for baseline story "${existing?.title || cleanSlug}"`
+            : `Deleted story "${existing?.title || cleanSlug}"`
+        );
+        showToast(
+          isSeedOverride
+            ? `Reverted "${existing?.title || cleanSlug}" to curated baseline.`
+            : `Deleted story "${existing?.title || cleanSlug}".`,
+          'neutral'
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `stories/${cleanSlug}`);
+      }
+    },
+    [cleanupCloudinaryAsset, fsAdminStories, isAdmin, logAdminAction, showToast]
+  );
+
+  const moderateStoryComment = useCallback(
+    async (id: string, status: CommentModerationStatus) => {
+      if (!auth.currentUser || !isAdmin) return;
+      try {
+        await updateDoc(doc(db, 'story_comments', id), {
+          moderationStatus: status,
+          updatedAt: serverTimestamp(),
+        });
+        await logAdminAction(
+          `story_comment_${status}`,
+          'story_comments',
+          id,
+          `Set comment ${id} moderation status to ${status}`
+        );
+        showToast(`Comment marked as ${status}.`, 'success');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `story_comments/${id}`);
+      }
+    },
+    [isAdmin, logAdminAction, showToast]
+  );
+
+  const deleteStoryComment = useCallback(
+    async (id: string) => {
+      if (!auth.currentUser) return;
+      try {
+        await deleteDoc(doc(db, 'story_comments', id));
+        if (isAdmin) {
+          await logAdminAction(
+            'delete_story_comment',
+            'story_comments',
+            id,
+            `Deleted story comment ${id}`
+          );
+        }
+        showToast('Comment deleted.', 'neutral');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `story_comments/${id}`);
+      }
+    },
+    [isAdmin, logAdminAction, showToast]
+  );
+
+  const updateContactRequestStatus = useCallback(
+    async (id: string, patch: { status: ContactRequestStatus; adminNotes: string }) => {
+      if (!auth.currentUser || !isAdmin) return;
+      try {
+        await updateDoc(doc(db, 'contact_requests', id), {
+          status: patch.status,
+          adminNotes: patch.adminNotes.trim().slice(0, 500),
+          updatedAt: serverTimestamp(),
+        });
+        await logAdminAction(
+          `contact_${patch.status}`,
+          'contact_requests',
+          id,
+          `Updated contact inquiry ${id} to ${patch.status}`
+        );
+        showToast(`Contact inquiry marked ${patch.status}.`, 'success');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `contact_requests/${id}`);
+      }
+    },
+    [isAdmin, logAdminAction, showToast]
+  );
+
+  const deleteContactRequest = useCallback(
+    async (id: string) => {
+      if (!auth.currentUser || !isAdmin) return;
+      try {
+        await deleteDoc(doc(db, 'contact_requests', id));
+        await logAdminAction(
+          'delete_contact_request',
+          'contact_requests',
+          id,
+          `Deleted contact inquiry ${id}`
+        );
+        showToast('Contact inquiry deleted.', 'neutral');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `contact_requests/${id}`);
+      }
+    },
+    [isAdmin, logAdminAction, showToast]
+  );
+
+  const updateFeedbackStatus = useCallback(
+    async (id: string, patch: { status: FeedbackStatus; adminNotes: string }) => {
+      if (!auth.currentUser || !isAdmin) return;
+      try {
+        await updateDoc(doc(db, 'feedback_submissions', id), {
+          status: patch.status,
+          adminNotes: patch.adminNotes.trim().slice(0, 500),
+          updatedAt: serverTimestamp(),
+        });
+        await logAdminAction(
+          `feedback_${patch.status.toLowerCase()}`,
+          'feedback_submissions',
+          id,
+          `Updated feedback ${id} status to ${patch.status}`
+        );
+        showToast(`Feedback marked ${patch.status}.`, 'success');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `feedback_submissions/${id}`);
+      }
+    },
+    [isAdmin, logAdminAction, showToast]
+  );
+
+  const deleteFeedbackSubmission = useCallback(
+    async (id: string) => {
+      if (!auth.currentUser || !isAdmin) return;
+      try {
+        await deleteDoc(doc(db, 'feedback_submissions', id));
+        await logAdminAction(
+          'delete_feedback',
+          'feedback_submissions',
+          id,
+          `Deleted feedback entry ${id}`
+        );
+        showToast('Feedback submission deleted.', 'neutral');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `feedback_submissions/${id}`);
+      }
+    },
+    [isAdmin, logAdminAction, showToast]
+  );
+
   const saveDestinationOffline = useCallback(
     async (dest: Destination, weather?: WeatherForecast | null) => {
       await putOfflineDestination(dest, weather);
@@ -1545,6 +2066,74 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast('Cleared queued offline notices.', 'neutral');
   }, [refreshOfflineVault, showToast]);
 
+  // Replay queued offline trips and condition reports automatically when back online & signed in
+  useEffect(() => {
+    if (!authReady || !uid || !isVerifiedSignedIn || typeof window === 'undefined') return;
+    let flushing = false;
+    const flushQueue = async () => {
+      if (flushing || !navigator.onLine || !auth.currentUser) return;
+      const pending = await getAllQueuedActions();
+      if (pending.length === 0) return;
+      flushing = true;
+      let syncedCount = 0;
+      try {
+        for (const item of [...pending].reverse()) {
+          try {
+            if (item.type === 'save_trip') {
+              const queuedTrip = (item.payload as { trip?: Trip } | undefined)?.trip;
+              if (!queuedTrip || typeof queuedTrip.title !== 'string') {
+                await deleteQueuedAction(item.id);
+                continue;
+              }
+              await saveTrip(queuedTrip);
+              await deleteQueuedAction(item.id);
+              syncedCount += 1;
+            } else if (item.type === 'report') {
+              const p = item.payload as {
+                category?: ConditionReport['category'];
+                targetSlug?: string;
+                locationName?: string;
+                description?: string;
+              };
+              if (!p?.targetSlug || !p?.locationName || !p?.description || !p?.category) {
+                await deleteQueuedAction(item.id);
+                continue;
+              }
+              await submitReport({
+                category: p.category,
+                targetSlug: p.targetSlug,
+                locationName: p.locationName,
+                description: p.description,
+              });
+              await deleteQueuedAction(item.id);
+              syncedCount += 1;
+            } else {
+              await deleteQueuedAction(item.id);
+            }
+          } catch (err) {
+            console.warn('Queued offline sync notice:', err instanceof Error ? err.message : String(err));
+          }
+        }
+        if (syncedCount > 0) {
+          await refreshOfflineVault();
+          showToast(
+            `Synced ${syncedCount} queued offline ${syncedCount === 1 ? 'item' : 'items'}.`,
+            'success'
+          );
+        }
+      } finally {
+        flushing = false;
+      }
+    };
+
+    void flushQueue();
+    const onOnline = () => {
+      void flushQueue();
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [authReady, uid, isVerifiedSignedIn, saveTrip, submitReport, refreshOfflineVault, showToast]);
+
   const value = useMemo<AppContextValue>(
     () => ({
       route,
@@ -1562,6 +2151,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       destinations,
       fsDestinationSlugs,
       upsertDestination,
+      patchDestination,
       deleteDestination,
       businesses,
       createBusiness,
@@ -1587,6 +2177,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       moderateReport,
       auditLogs,
       logAdminAction,
+      stories,
+      adminStories,
+      fsStorySlugs,
+      upsertStory,
+      setStoryStatus,
+      deleteStory,
+      adminStoryComments,
+      moderateStoryComment,
+      deleteStoryComment,
+      adminContactRequests,
+      updateContactRequestStatus,
+      deleteContactRequest,
+      adminFeedbackSubmissions,
+      updateFeedbackStatus,
+      deleteFeedbackSubmission,
       offlineDestinations,
       offlineTrips,
       queuedActions,
@@ -1616,6 +2221,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       destinations,
       fsDestinationSlugs,
       upsertDestination,
+      patchDestination,
       deleteDestination,
       businesses,
       createBusiness,
@@ -1640,6 +2246,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       moderateReport,
       auditLogs,
       logAdminAction,
+      stories,
+      adminStories,
+      fsStorySlugs,
+      upsertStory,
+      setStoryStatus,
+      deleteStory,
+      adminStoryComments,
+      moderateStoryComment,
+      deleteStoryComment,
+      adminContactRequests,
+      updateContactRequestStatus,
+      deleteContactRequest,
+      adminFeedbackSubmissions,
+      updateFeedbackStatus,
+      deleteFeedbackSubmission,
       offlineDestinations,
       offlineTrips,
       queuedActions,

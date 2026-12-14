@@ -14,7 +14,13 @@ import { useApp } from '../context/AppContext.tsx';
 import { useWallet } from '../context/WalletContext.tsx';
 import { formatNepalDate } from '../data/nepalData.ts';
 import { sanitizeReturnPath } from '../lib/authHelpers.ts';
-import { FREE_BUCKET_CAP, formatCooldown, PRICING_TABLE } from '../lib/billing.ts';
+import {
+  DAILY_BONUS_CREDITS,
+  FREE_BUCKET_CAP,
+  formatCooldown,
+  PRICING_TABLE,
+  WELCOME_CREDITS,
+} from '../lib/billing.ts';
 import { OnboardingPanel } from '../components/OnboardingPanel.tsx';
 import { SafeImage } from '../components/SafeImage.tsx';
 
@@ -52,6 +58,7 @@ export const AccountView: React.FC = () => {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteText, setDeleteText] = useState('');
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const savedDestinations = useMemo(
     () => destinations.filter((d) => savedSlugs.includes(d.slug)),
@@ -82,7 +89,7 @@ export const AccountView: React.FC = () => {
             </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
               Use Google to sign in to an existing Nepal Companion account or register a new
-              traveler profile. New accounts start with 50 welcome AI credits plus +10 daily login
+              traveler profile. New accounts start with {WELCOME_CREDITS} welcome AI credits plus +{DAILY_BONUS_CREDITS} daily login
               bonus credits.
             </p>
           </div>
@@ -134,9 +141,16 @@ export const AccountView: React.FC = () => {
 
   const handleDelete = async () => {
     if (deleteText.trim().toUpperCase() !== 'DELETE') return;
+    setDeleteError(null);
     setDeleting(true);
     try {
-      await deleteAccountData();
+      await deleteAccountData(deleteText.trim());
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error
+          ? err.message
+          : 'Account deletion could not be completed. Please try again.'
+      );
     } finally {
       setDeleting(false);
     }
@@ -299,7 +313,7 @@ export const AccountView: React.FC = () => {
                   {dailyClaimState?.reason === 'bucket_full'
                     ? 'Free bucket full (100/100)'
                     : dailyClaimState
-                      ? `Next +10 daily bonus in ${formatCooldown(dailyClaimState.msUntilEligible)}`
+                      ? `Next +${DAILY_BONUS_CREDITS} daily bonus in ${formatCooldown(dailyClaimState.msUntilEligible)}`
                       : 'Checking wallet…'}
                 </p>
               )}
@@ -481,53 +495,75 @@ export const AccountView: React.FC = () => {
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="font-display text-base font-semibold text-red-900">
-              Delete personal account data
+              Delete account &amp; personal data
             </h2>
             <p className="text-xs text-slate-600 mt-1 max-w-2xl leading-relaxed">
-              Permanently removes your traveler profile, saved itineraries, bookmarked destinations,
-              and saved Pro personas, then signs you out. Note: wallet ledgers are retained by
-              security rules to prevent welcome-credit farming.
+              Permanently deletes your Firebase Authentication sign-in, traveler profile, saved
+              trips, bookmarks, Pro personas, business listings, uploaded Cloudinary business
+              images, authored reviews, condition reports, pending/rejected upgrade requests, and
+              local browser caches. Approved payment records keep totals with name, email, and
+              reference codes redacted, and credit wallets are closed at 0 credits without personal
+              identifiers. Google may prompt you to confirm your login before proceeding.
             </p>
           </div>
           {!confirmDelete && (
             <button
               type="button"
-              onClick={() => setConfirmDelete(true)}
+              onClick={() => {
+                setDeleteError(null);
+                setConfirmDelete(true);
+              }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-red-700 bg-white border border-red-200 hover:bg-red-50 rounded-lg whitespace-nowrap shrink-0"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              Delete my data
+              Delete my account
             </button>
           )}
         </div>
 
         {confirmDelete && (
-          <div className="pt-3 border-t border-red-100 flex flex-col sm:flex-row sm:items-center gap-3">
-            <input
-              type="text"
-              value={deleteText}
-              onChange={(e) => setDeleteText(e.target.value)}
-              placeholder='Type "DELETE" to confirm'
-              className="px-3 py-2 text-xs font-mono border border-red-300 rounded-lg bg-white max-w-xs"
-            />
-            <button
-              type="button"
-              disabled={deleting || deleteText.trim().toUpperCase() !== 'DELETE'}
-              onClick={() => void handleDelete()}
-              className="px-4 py-2 text-xs font-medium text-white bg-red-700 hover:bg-red-800 rounded-lg disabled:opacity-40"
-            >
-              {deleting ? 'Deleting…' : 'Permanently delete & sign out'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setConfirmDelete(false);
-                setDeleteText('');
-              }}
-              className="px-3 py-2 text-xs text-slate-600 hover:text-slate-900"
-            >
-              Cancel
-            </button>
+          <div className="pt-3 border-t border-red-100 space-y-3">
+            {deleteError && (
+              <div
+                role="alert"
+                className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800"
+              >
+                {deleteError}
+              </div>
+            )}
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+              <input
+                type="text"
+                value={deleteText}
+                onChange={(e) => setDeleteText(e.target.value)}
+                placeholder='Type "DELETE" to confirm'
+                className="px-3 py-2 text-xs font-mono border border-red-300 rounded-lg bg-white max-w-xs"
+              />
+              <button
+                type="button"
+                disabled={deleting || deleteText.trim().toUpperCase() !== 'DELETE'}
+                onClick={() => void handleDelete()}
+                className="px-4 py-2 text-xs font-medium text-white bg-red-700 hover:bg-red-800 rounded-lg disabled:opacity-40"
+              >
+                {deleting
+                  ? 'Deleting account…'
+                  : deleteError
+                    ? 'Retry deletion'
+                    : 'Permanently delete account'}
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => {
+                  setConfirmDelete(false);
+                  setDeleteText('');
+                  setDeleteError(null);
+                }}
+                className="px-3 py-2 text-xs text-slate-600 hover:text-slate-900 disabled:opacity-40"
+              >
+                Cancel
+              </button>
+            </div>
           </div>
         )}
       </section>

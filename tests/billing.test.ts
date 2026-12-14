@@ -6,13 +6,21 @@ import {
   computeDailyClaim,
   computeFreeFirstDeduction,
   CREDIT_COSTS,
+  DAILY_BONUS_CREDITS,
   DAILY_CLAIM_COOLDOWN_MS,
   detectBillingRegion,
   FREE_BUCKET_CAP,
   isSubscriptionActive,
   PRICING_TABLE,
+  WELCOME_CREDITS,
 } from '../src/lib/billing.ts';
 import { GuestQuotaStore } from '../src/server/creditService.ts';
+
+test('credit policy constants enforce 15 welcome, +3 daily, and 100 free cap', () => {
+  assert.equal(WELCOME_CREDITS, 15);
+  assert.equal(DAILY_BONUS_CREDITS, 3);
+  assert.equal(FREE_BUCKET_CAP, 100);
+});
 
 test('computeFreeFirstDeduction spends free credits before paid credits', () => {
   // Pure free deduction
@@ -47,22 +55,22 @@ test('computeFreeFirstDeduction spends free credits before paid credits', () => 
   assert.equal('ollama' in CREDIT_COSTS, false);
 });
 
-test('computeDailyClaim enforces 24h cooldown and 100-credit free bucket cap', () => {
+test('computeDailyClaim enforces 24h cooldown, +3 daily allowance, and 100-credit free bucket cap', () => {
   const now = 1_800_000_000_000;
 
-  const cooldown = computeDailyClaim(50, now - DAILY_CLAIM_COOLDOWN_MS + 60_000, now);
+  const cooldown = computeDailyClaim(15, now - DAILY_CLAIM_COOLDOWN_MS + 60_000, now);
   assert.equal(cooldown.eligible, false);
   assert.equal(cooldown.reason, 'cooldown');
   assert.equal(cooldown.added, 0);
 
-  const normal = computeDailyClaim(50, now - DAILY_CLAIM_COOLDOWN_MS - 1000, now);
+  const normal = computeDailyClaim(15, now - DAILY_CLAIM_COOLDOWN_MS - 1000, now);
   assert.equal(normal.eligible, true);
-  assert.equal(normal.added, 10);
-  assert.equal(normal.nextFree, 60);
+  assert.equal(normal.added, 3);
+  assert.equal(normal.nextFree, 18);
 
-  const capped = computeDailyClaim(95, now - DAILY_CLAIM_COOLDOWN_MS - 1000, now);
+  const capped = computeDailyClaim(99, now - DAILY_CLAIM_COOLDOWN_MS - 1000, now);
   assert.equal(capped.eligible, true);
-  assert.equal(capped.added, 5);
+  assert.equal(capped.added, 1);
   assert.equal(capped.nextFree, FREE_BUCKET_CAP);
 
   const full = computeDailyClaim(100, now - DAILY_CLAIM_COOLDOWN_MS - 1000, now);
@@ -92,14 +100,34 @@ test('detectBillingRegion follows 4-signal priority order', () => {
   assert.equal(PRICING_TABLE.USD.amountMinor, 1999);
 });
 
-test('GuestQuotaStore allows 3 free actions per 24h window then resets', () => {
+test('GuestQuotaStore allows 3 free actions per 24h window, supports reserve/refund/idempotency, then resets', () => {
   const store = new GuestQuotaStore(3, 1000, 'test-salt');
   const t0 = 10_000;
   assert.equal(store.getRemaining('203.0.113.10', t0), 3);
-  assert.deepEqual(store.consume('203.0.113.10', t0), { ok: true, remaining: 2 });
+
+  // Reserve + refund once only
+  const r1 = store.reserve('203.0.113.10', 'req-1', t0);
+  assert.equal(r1.ok, true);
+  assert.equal(r1.remaining, 2);
+  assert.ok(r1.reservationId);
+
+  // Duplicate idempotency key rejected
+  const dup = store.reserve('203.0.113.10', 'req-1', t0 + 10);
+  assert.equal(dup.ok, false);
+  assert.equal(dup.duplicate, true);
+  assert.equal(dup.remaining, 2);
+
+  // Refund restores quota once; second refund is a no-op
+  const ref1 = store.refund('203.0.113.10', r1.reservationId!, t0 + 20);
+  assert.deepEqual(ref1, { refunded: true, remaining: 3 });
+  const ref2 = store.refund('203.0.113.10', r1.reservationId!, t0 + 30);
+  assert.deepEqual(ref2, { refunded: false, remaining: 3 });
+
+  assert.deepEqual(store.consume('203.0.113.10', t0 + 50), { ok: true, remaining: 2 });
   assert.deepEqual(store.consume('203.0.113.10', t0 + 100), { ok: true, remaining: 1 });
   assert.deepEqual(store.consume('203.0.113.10', t0 + 200), { ok: true, remaining: 0 });
   assert.deepEqual(store.consume('203.0.113.10', t0 + 300), { ok: false, remaining: 0 });
+
   // Resets after window
   assert.equal(store.getRemaining('203.0.113.10', t0 + 1001), 3);
   assert.deepEqual(store.consume('203.0.113.10', t0 + 1001), { ok: true, remaining: 2 });

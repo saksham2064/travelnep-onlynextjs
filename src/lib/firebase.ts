@@ -14,6 +14,11 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 import appletFirebaseConfig from '../../firebase-applet-config.json';
+import {
+  BOOTSTRAP_ADMIN_EMAIL,
+  BOOTSTRAP_ADMIN_EMAILS,
+  isBootstrapAdminEmail,
+} from './adminConfig.ts';
 
 function isValidFirestoreDatabaseId(id: string | undefined): id is string {
   if (!id) return false;
@@ -117,7 +122,7 @@ export const FIREBASE_RUNTIME_INFO = {
   databaseId,
 } as const;
 
-export const BOOTSTRAP_ADMIN_EMAIL = 'sakshampaudel58@gmail.com';
+export { BOOTSTRAP_ADMIN_EMAIL, BOOTSTRAP_ADMIN_EMAILS, isBootstrapAdminEmail };
 
 export enum OperationType {
   CREATE = 'create',
@@ -134,14 +139,10 @@ export interface FirestoreErrorInfo {
   path: string | null;
   authInfo: {
     userId?: string | null;
-    email?: string | null;
     emailVerified?: boolean | null;
     isAnonymous?: boolean | null;
     tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
+    providerIds?: (string | null | undefined)[];
   };
 }
 
@@ -154,15 +155,11 @@ export function handleFirestoreError(
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
       userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
       emailVerified: auth.currentUser?.emailVerified,
       isAnonymous: auth.currentUser?.isAnonymous,
       tenantId: auth.currentUser?.tenantId,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
+      providerIds:
+        auth.currentUser?.providerData?.map((provider) => provider.providerId) || [],
     },
     operationType,
     path,

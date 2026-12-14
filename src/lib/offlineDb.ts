@@ -174,11 +174,35 @@ export async function getAllQueuedActions(): Promise<OfflineQueuedAction[]> {
   }
 }
 
+export async function deleteQueuedAction(id: string): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  const db = await openOfflineDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_QUEUE, 'readwrite');
+    tx.objectStore(STORE_QUEUE).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
+}
+
 export async function clearOfflineQueue(): Promise<void> {
   const db = await openOfflineDb();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_QUEUE, 'readwrite');
     tx.objectStore(STORE_QUEUE).clear();
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
+}
+
+export async function clearOfflineTrips(): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  const db = await openOfflineDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_TRIPS, 'readwrite');
+    tx.objectStore(STORE_TRIPS).clear();
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
