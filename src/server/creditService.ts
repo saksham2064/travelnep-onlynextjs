@@ -1056,7 +1056,7 @@ async function reserveUserCreditsAtomic(
     }
 
     const detail = await res.text().catch(() => '');
-    console.warn(`[creditService] Reservation failed closed (${res.status}): ${detail.slice(0, 160)}`);
+    console.warn(`[creditService] Reservation failed closed (${res.status}): ${detail.slice(0, 400)}`);
     return {
       ok: false,
       status: 503,

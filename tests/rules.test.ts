@@ -182,26 +182,40 @@ test('array validators check every element up to max capacity rather than only e
   assert.match(rules, /function\s+isValidTripActivity\(/);
 });
 
-test('Action C binds wallet self-decrement to a brand-new reservation doc with free-first deduction, and Action D binds one-time exact refund', () => {
+test('Action C and Action D enforce unidirectional atomic reservation & refund coupling without circular getAfter()', () => {
   const walletStart = rules.indexOf('match /user_wallets/{userId}');
   const resStart = rules.indexOf('match /reservations/{reservationId}', walletStart);
   const proStart = rules.indexOf('match /pro_upgrade_requests/{requestId}', resStart);
   const walletSection = rules.slice(walletStart, resStart);
   const resSection = rules.slice(resStart, proStart);
 
-  assert.match(walletSection, /!exists\(\/databases\/\$\(database\)\/documents\/user_wallets\/\$\(userId\)\/reservations\/\$\(incoming\(\)\.last_tx_id\)\)/);
-  assert.match(walletSection, /existsAfter\(\/databases\/\$\(database\)\/documents\/user_wallets\/\$\(userId\)\/reservations\/\$\(incoming\(\)\.last_tx_id\)\)/);
-  assert.match(walletSection, /getAfter\(.*\)\.data\.cost\s*==\s*existing\(\)\.credits_balance\s*-\s*incoming\(\)\.credits_balance/);
-  assert.match(walletSection, /getAfter\(.*\)\.data\.from_free\s*==\s*existing\(\)\.free_credits_balance\s*-\s*incoming\(\)\.free_credits_balance/);
-  assert.match(walletSection, /getAfter\(.*\)\.data\.from_paid\s*==\s*existing\(\)\.paid_credits_balance\s*-\s*incoming\(\)\.paid_credits_balance/);
+  // Action C must NOT call getAfter(reservations) (prevents circular getAfter deadlock with reservations create)
+  const actionCStart = walletSection.indexOf('// Action C:');
+  const actionDStart = walletSection.indexOf('// Action D:');
+  const actionCSection = walletSection.slice(actionCStart, actionDStart);
+  assert.match(actionCSection, /!exists\(\/databases\/\$\(database\)\/documents\/user_wallets\/\$\(userId\)\/reservations\/\$\(incoming\(\)\.last_tx_id\)\)/);
+  assert.ok(!actionCSection.includes('getAfter('), 'Action C must not call getAfter() to avoid circular batch evaluation');
 
-  // Action D requires reserved -> refunded transition, same user_id, exact capped restoration
-  assert.match(walletSection, /get\(.*\)\.data\.user_id\s*==\s*request\.auth\.uid/);
-  assert.match(walletSection, /get\(.*\)\.data\.status\s*==\s*'reserved'/);
-  assert.match(walletSection, /getAfter\(.*\)\.data\.status\s*==\s*'refunded'/);
-  assert.match(resSection, /existing\(\)\.status\s*==\s*'reserved'/);
-  assert.match(resSection, /getAfter\(\/databases\/\$\(database\)\/documents\/user_wallets\/\$\(userId\)\)\.data\.last_tx_id\s*==\s*reservationId/);
-  assert.match(resSection, /getAfter\(\/databases\/\$\(database\)\/documents\/user_wallets\/\$\(userId\)\)\.data\.updatedAt\s*==\s*request\.time/);
+  // Reservations create enforces atomic wallet deduction via matchesAtomicReserveWalletUpdate + getAfter(user_wallets)
+  assert.match(rules, /function\s+matchesAtomicReserveWalletUpdate\(/);
+  assert.match(resSection, /matchesAtomicReserveWalletUpdate\(/);
+  assert.match(resSection, /get\(\/databases\/\$\(database\)\/documents\/user_wallets\/\$\(userId\)\)\.data/);
+  assert.match(resSection, /getAfter\(\/databases\/\$\(database\)\/documents\/user_wallets\/\$\(userId\)\)\.data/);
+
+  // Action D requires reserved -> refunded transition via matchesAtomicRefundWalletUpdate + getAfter(reservations)
+  assert.match(rules, /function\s+matchesAtomicRefundWalletUpdate\(/);
+  assert.match(rules, /resBefore\.user_id\s*==\s*request\.auth\.uid/);
+  assert.match(rules, /resBefore\.status\s*==\s*'reserved'/);
+  assert.match(rules, /resAfter\.status\s*==\s*'refunded'/);
+  assert.match(rules, /resAfter\.updatedAt\s*==\s*request\.time/);
+  assert.match(walletSection, /matchesAtomicRefundWalletUpdate\(/);
+
+  // Reservations update must NOT call getAfter(user_wallets) (prevents circular getAfter deadlock with Action D)
+  const resUpdateStart = resSection.indexOf('allow update:');
+  const resUpdateSection = resSection.slice(resUpdateStart);
+  assert.match(resUpdateSection, /existing\(\)\.status\s*==\s*'reserved'/);
+  assert.match(resUpdateSection, /incoming\(\)\.status\s+in\s+\['settled',\s*'refunded'\]/);
+  assert.ok(!resUpdateSection.includes('getAfter('), 'Reservations update must not call getAfter() to avoid circular batch evaluation');
 });
 
 test('URL validation, admin case-normalization, and anti-escalation constraints are enforced in rules', () => {

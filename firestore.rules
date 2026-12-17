@@ -663,6 +663,30 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function matchesAtomicReserveWalletUpdate(reservationId, resData, walletBefore, walletAfter) {
+      return (!('last_tx_id' in walletBefore) || walletBefore.last_tx_id != reservationId)
+        && walletAfter.updatedAt == request.time
+        && walletAfter.last_tx_id == reservationId
+        && walletAfter.credits_balance == walletBefore.credits_balance - resData.cost
+        && walletAfter.free_credits_balance == walletBefore.free_credits_balance - resData.from_free
+        && walletAfter.paid_credits_balance == walletBefore.paid_credits_balance - resData.from_paid;
+    }
+
+    function matchesAtomicRefundWalletUpdate(walletBefore, walletAfter, resBefore, resAfter) {
+      return resBefore.user_id == request.auth.uid
+        && resBefore.status == 'reserved'
+        && resAfter.status == 'refunded'
+        && resAfter.updatedAt == request.time
+        && (
+          (walletBefore.free_credits_balance + resBefore.from_free <= 100
+            && walletAfter.free_credits_balance == walletBefore.free_credits_balance + resBefore.from_free)
+          || (walletBefore.free_credits_balance + resBefore.from_free > 100
+            && walletAfter.free_credits_balance == 100)
+        )
+        && walletAfter.paid_credits_balance == walletBefore.paid_credits_balance + resBefore.from_paid
+        && walletAfter.credits_balance >= walletBefore.credits_balance;
+    }
+
     function isValidProUpgradeRequest(data) {
       return data.keys().hasAll([
           'user_id', 'user_email', 'display_name', 'region_currency', 'amount_minor',
@@ -1171,12 +1195,6 @@ service cloud.firestore {
             && ('last_tx_id' in incoming())
             && isValidId(incoming().last_tx_id)
             && !exists(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id))
-            && existsAfter(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id))
-            && getAfter(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data.status == 'reserved'
-            && getAfter(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data.user_id == request.auth.uid
-            && getAfter(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data.cost == existing().credits_balance - incoming().credits_balance
-            && getAfter(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data.from_free == existing().free_credits_balance - incoming().free_credits_balance
-            && getAfter(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data.from_paid == existing().paid_credits_balance - incoming().paid_credits_balance
             && incoming().plan_tier == existing().plan_tier
             && incoming().last_daily_claim == existing().last_daily_claim
             && incoming().subscription_expires_at == existing().subscription_expires_at
@@ -1191,17 +1209,12 @@ service cloud.firestore {
             && ('last_tx_id' in incoming())
             && isValidId(incoming().last_tx_id)
             && exists(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id))
-            && get(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data.user_id == request.auth.uid
-            && get(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data.status == 'reserved'
-            && getAfter(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data.status == 'refunded'
-            && (
-              (existing().free_credits_balance + get(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data.from_free <= 100
-                && incoming().free_credits_balance == existing().free_credits_balance + get(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data.from_free)
-              || (existing().free_credits_balance + get(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data.from_free > 100
-                && incoming().free_credits_balance == 100)
+            && matchesAtomicRefundWalletUpdate(
+              existing(),
+              incoming(),
+              get(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data,
+              getAfter(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data
             )
-            && incoming().paid_credits_balance == existing().paid_credits_balance + get(/databases/$(database)/documents/user_wallets/$(userId)/reservations/$(incoming().last_tx_id)).data.from_paid
-            && incoming().credits_balance >= existing().credits_balance
             && incoming().plan_tier == existing().plan_tier
             && incoming().last_daily_claim == existing().last_daily_claim
             && incoming().subscription_expires_at == existing().subscription_expires_at
@@ -1241,10 +1254,12 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && exists(/databases/$(database)/documents/user_wallets/$(userId))
-          && getAfter(/databases/$(database)/documents/user_wallets/$(userId)).data.credits_balance == get(/databases/$(database)/documents/user_wallets/$(userId)).data.credits_balance - incoming().cost
-          && getAfter(/databases/$(database)/documents/user_wallets/$(userId)).data.free_credits_balance == get(/databases/$(database)/documents/user_wallets/$(userId)).data.free_credits_balance - incoming().from_free
-          && getAfter(/databases/$(database)/documents/user_wallets/$(userId)).data.paid_credits_balance == get(/databases/$(database)/documents/user_wallets/$(userId)).data.paid_credits_balance - incoming().from_paid
-          && getAfter(/databases/$(database)/documents/user_wallets/$(userId)).data.last_tx_id == reservationId;
+          && matchesAtomicReserveWalletUpdate(
+            reservationId,
+            incoming(),
+            get(/databases/$(database)/documents/user_wallets/$(userId)).data,
+            getAfter(/databases/$(database)/documents/user_wallets/$(userId)).data
+          );
         allow update: if isValidId(userId)
           && isValidId(reservationId)
           && isValidCreditReservation(incoming())
@@ -1258,15 +1273,8 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
           && existing().status == 'reserved'
           && (
-            isAdmin()
-            || (isOwner(userId) && incoming().status == 'settled')
-            || (
-              isOwner(userId)
-              && incoming().status == 'refunded'
-              && getAfter(/databases/$(database)/documents/user_wallets/$(userId)).data.last_tx_id == reservationId
-              && getAfter(/databases/$(database)/documents/user_wallets/$(userId)).data.updatedAt == request.time
-              && getAfter(/databases/$(database)/documents/user_wallets/$(userId)).data.credits_balance >= get(/databases/$(database)/documents/user_wallets/$(userId)).data.credits_balance
-            )
+            (isOwner(userId) && incoming().status in ['settled', 'refunded'])
+            || isAdmin()
           );
         allow delete: if isValidId(userId) && isValidId(reservationId) && isAdmin();
       }

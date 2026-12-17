@@ -681,6 +681,9 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
       if (status === 401 && body.code === 'AUTH_INVALID') {
+        if (auth.currentUser) {
+          void auth.currentUser.getIdToken(true).catch(() => {});
+        }
         showToast(body.error || 'Please sign in again with Google.', 'warning');
         return true;
       }
