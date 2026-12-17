@@ -22,6 +22,11 @@ import {
 import { useApp } from '../context/AppContext.tsx';
 import { useWallet } from '../context/WalletContext.tsx';
 import { formatNepalDate } from '../data/nepalData.ts';
+import {
+  getAssistantChatStorageKey,
+  loadScopedConversations,
+  saveScopedConversations,
+} from '../lib/accountCleanup.ts';
 import { downloadMarkdownFile, exportTextAsPdf } from '../lib/exportUtils.ts';
 import type { AssistantConversation, AssistantMessage } from '../types/index.ts';
 
@@ -191,7 +196,7 @@ function createNewConversation(): AssistantConversation {
 }
 
 export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPrompt }) => {
-  const { destinations, navigate, profile, activePlannerTrip, showToast } = useApp();
+  const { user, authReady, destinations, navigate, profile, activePlannerTrip, showToast } = useApp();
   const {
     isPro,
     wallet,
@@ -199,15 +204,25 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
     customPrompts,
     createCustomPrompt,
     deleteCustomPrompt,
-    getAuthHeaders,
+    fetchAiWithAuthRetry,
     handleAiBillingError,
     syncBillingMeta,
     requireProOrOpenModal,
   } = useWallet();
 
-  const [conversations, setConversations] = useState<AssistantConversation[]>([INITIAL_CONVERSATION]);
+  const activeAccountUid = authReady ? (user?.uid ?? null) : null;
+  const chatStorageKey = authReady ? getAssistantChatStorageKey(activeAccountUid) : null;
+
+  const [chatState, setChatState] = useState<{
+    scopeKey: string | null;
+    items: AssistantConversation[];
+  }>({
+    scopeKey: null,
+    items: [INITIAL_CONVERSATION],
+  });
   const [activeChatId, setActiveChatId] = useState<string>(INITIAL_CONVERSATION.id);
-  const isHydratedRef = useRef(false);
+  const currentScopeKeyRef = useRef<string | null>(null);
+  const prevHydratedScopeRef = useRef<string | null>(null);
 
   const [inputPrompt, setInputPrompt] = useState('');
   const [priorityRouting, setPriorityRouting] = useState(false);
@@ -232,6 +247,11 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const initialPromptAppliedRef = useRef<string | null>(null);
 
+  const conversations = useMemo(
+    () => (chatStorageKey && chatState.scopeKey === chatStorageKey ? chatState.items : [INITIAL_CONVERSATION]),
+    [chatState, chatStorageKey]
+  );
+
   const destinationMap = useMemo(() => {
     const map = new Map<string, (typeof destinations)[number]>();
     for (const d of destinations) map.set(d.slug, d);
@@ -248,38 +268,59 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
     [customPrompts, activePersonaId]
   );
 
-  // Local storage load
+  // Per-account local storage load & full UI isolation on auth/account transitions
   useEffect(() => {
-    isHydratedRef.current = true;
-    try {
-      const stored = window.localStorage.getItem('nepal-companion-chats-v1');
-      if (stored) {
-        const parsed = JSON.parse(stored) as AssistantConversation[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setConversations(parsed);
-          setActiveChatId(parsed[0].id);
-          return;
-        }
-      }
-    } catch {
-      // Ignore storage read error
-    }
-    const fresh = createNewConversation();
-    setConversations([fresh]);
-    setActiveChatId(fresh.id);
-  }, []);
+    abortCtrlRef.current?.abort();
+    abortCtrlRef.current = null;
+    currentScopeKeyRef.current = chatStorageKey;
 
-  // Local storage save
-  useEffect(() => {
-    if (isHydratedRef.current) {
-      try {
-        const toSave = conversations.slice(0, 20);
-        window.localStorage.setItem('nepal-companion-chats-v1', JSON.stringify(toSave));
-      } catch {
-        // Ignore storage write error
-      }
+    setIsStreaming(false);
+    setStreamStatus(null);
+    setIsFileAnalyzing(false);
+    setExpandedReasoning({});
+    setCopiedMsgId(null);
+    setActivePersonaId(null);
+    setIsCreatingPersona(false);
+    setNewPersonaTitle('');
+    setNewPersonaNote('');
+    setNewPersonaStarter('');
+    setShowHistoryMobile(false);
+
+    if (!authReady || !chatStorageKey) {
+      setChatState({ scopeKey: null, items: [INITIAL_CONVERSATION] });
+      setActiveChatId(INITIAL_CONVERSATION.id);
+      return;
     }
-  }, [conversations]);
+
+    if (prevHydratedScopeRef.current !== null && prevHydratedScopeRef.current !== chatStorageKey) {
+      setInputPrompt('');
+    }
+    prevHydratedScopeRef.current = chatStorageKey;
+
+    const stored = loadScopedConversations<AssistantConversation>(
+      typeof window !== 'undefined' ? window.localStorage : null,
+      activeAccountUid
+    );
+    if (stored && stored.length > 0) {
+      setChatState({ scopeKey: chatStorageKey, items: stored });
+      setActiveChatId(stored[0].id);
+      return;
+    }
+
+    const fresh = createNewConversation();
+    setChatState({ scopeKey: chatStorageKey, items: [fresh] });
+    setActiveChatId(fresh.id);
+  }, [authReady, activeAccountUid, chatStorageKey]);
+
+  // Scoped local storage save — only persists when state matches active auth scope
+  useEffect(() => {
+    if (!authReady || !chatStorageKey || chatState.scopeKey !== chatStorageKey) return;
+    saveScopedConversations(
+      typeof window !== 'undefined' ? window.localStorage : null,
+      activeAccountUid,
+      chatState.items
+    );
+  }, [authReady, activeAccountUid, chatStorageKey, chatState]);
 
   // Initial prompt autofill
   useEffect(() => {
@@ -296,41 +337,50 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
 
   const updateConversationMessages = useCallback(
     (
+      scopeKey: string,
       chatId: string,
       updater: (msgs: AssistantMessage[]) => AssistantMessage[],
       newTitle?: string
     ) => {
-      setConversations((prev) =>
-        prev
-          .map((conv) => {
-            if (conv.id !== chatId) return conv;
-            const updatedMsgs = updater(conv.messages);
-            return {
-              ...conv,
-              title: newTitle ?? conv.title,
-              updatedAt: new Date().toISOString(),
-              messages: updatedMsgs,
-            };
-          })
-          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt, 'en-US'))
-          .slice(0, 20)
-      );
+      if (currentScopeKeyRef.current !== scopeKey) return;
+      setChatState((prev) => {
+        if (prev.scopeKey !== scopeKey) return prev;
+        return {
+          scopeKey,
+          items: prev.items
+            .map((conv) => {
+              if (conv.id !== chatId) return conv;
+              const updatedMsgs = updater(conv.messages);
+              return {
+                ...conv,
+                title: newTitle ?? conv.title,
+                updatedAt: new Date().toISOString(),
+                messages: updatedMsgs,
+              };
+            })
+            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt, 'en-US'))
+            .slice(0, 20),
+        };
+      });
     },
     []
   );
 
   const executeStream = useCallback(
-    async (chatId: string, contextMsgs: { role: 'user' | 'assistant'; content: string }[], botMsgId: string) => {
+    async (
+      scopeKey: string,
+      chatId: string,
+      contextMsgs: { role: 'user' | 'assistant'; content: string }[],
+      botMsgId: string
+    ) => {
       const abortCtrl = new AbortController();
       abortCtrlRef.current = abortCtrl;
       setIsStreaming(true);
       setStreamStatus('Checking Nepal catalog…');
 
       try {
-        const headers = await getAuthHeaders();
-        const res = await fetch('/api/v1/ai/assistant/stream', {
+        const res = await fetchAiWithAuthRetry('/api/v1/ai/assistant/stream', {
           method: 'POST',
-          headers,
           signal: abortCtrl.signal,
           body: JSON.stringify({
             messages: contextMsgs.slice(-24),
@@ -364,6 +414,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
         });
 
         if (!res.ok) {
+          if (currentScopeKeyRef.current !== scopeKey) return;
           const errBody = (await res.json().catch(() => ({}))) as Record<string, unknown>;
           const handled = handleAiBillingError(res.status, errBody);
           const errorMsg =
@@ -372,7 +423,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
               ? 'Insufficient credits for Travel Assistance.'
               : `Request failed with HTTP ${res.status}.`);
 
-          updateConversationMessages(chatId, (msgs) =>
+          updateConversationMessages(scopeKey, chatId, (msgs) =>
             msgs.map((m) => (m.id === botMsgId ? { ...m, error: errorMsg } : m))
           );
           if (!handled) {
@@ -388,6 +439,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
         let buffer = '';
 
         const processLine = (line: string) => {
+          if (currentScopeKeyRef.current !== scopeKey) return;
           const trimmed = line.trim();
           if (!trimmed) return;
           let parsed: Record<string, unknown>;
@@ -399,7 +451,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
 
           if (parsed.type === 'meta') {
             const model = typeof parsed.model === 'string' ? parsed.model : undefined;
-            updateConversationMessages(chatId, (msgs) =>
+            updateConversationMessages(scopeKey, chatId, (msgs) =>
               msgs.map((m) => (m.id === botMsgId ? { ...m, modelUsed: model } : m))
             );
           } else if (parsed.type === 'status') {
@@ -408,7 +460,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
             const text = typeof parsed.text === 'string' ? parsed.text : '';
             if (text) {
               setStreamStatus(null);
-              updateConversationMessages(chatId, (msgs) =>
+              updateConversationMessages(scopeKey, chatId, (msgs) =>
                 msgs.map((m) => (m.id === botMsgId ? { ...m, content: m.content + text } : m))
               );
             }
@@ -418,7 +470,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
               durationMs: Number(parsed.durationMs) || 0,
               note: typeof parsed.note === 'string' ? parsed.note : 'Reasoning completed privately.',
             };
-            updateConversationMessages(chatId, (msgs) =>
+            updateConversationMessages(scopeKey, chatId, (msgs) =>
               msgs.map((m) => (m.id === botMsgId ? { ...m, reasoningSummary: reasoning } : m))
             );
           } else if (parsed.type === 'done') {
@@ -426,7 +478,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
             const slugs = Array.isArray(parsed.referencedSlugs)
               ? parsed.referencedSlugs.filter((s): s is string => typeof s === 'string')
               : [];
-            updateConversationMessages(chatId, (msgs) =>
+            updateConversationMessages(scopeKey, chatId, (msgs) =>
               msgs.map((m) => (m.id === botMsgId ? { ...m, modelUsed: model, referencedSlugs: slugs } : m))
             );
           } else if (parsed.type === 'credits') {
@@ -438,12 +490,12 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
               guestRemaining: typeof parsed.guestRemaining === 'number' ? parsed.guestRemaining : undefined,
             };
             syncBillingMeta(cr);
-            updateConversationMessages(chatId, (msgs) =>
+            updateConversationMessages(scopeKey, chatId, (msgs) =>
               msgs.map((m) => (m.id === botMsgId ? { ...m, creditsDeducted: cr.deducted ?? 0 } : m))
             );
           } else if (parsed.type === 'error') {
             const err = typeof parsed.error === 'string' ? parsed.error : 'Travel assistance stream encountered an error.';
-            updateConversationMessages(chatId, (msgs) =>
+            updateConversationMessages(scopeKey, chatId, (msgs) =>
               msgs.map((m) => (m.id === botMsgId ? { ...m, error: err } : m))
             );
           }
@@ -451,7 +503,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
 
         while (true) {
           const { value, done } = await reader.read();
-          if (done) break;
+          if (done || currentScopeKeyRef.current !== scopeKey) break;
           buffer += decoder.decode(value, { stream: true });
           const lines = buffer.split('\n');
           buffer = lines.pop() ?? '';
@@ -459,12 +511,13 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
             processLine(line);
           }
         }
-        if (buffer.trim()) {
+        if (buffer.trim() && currentScopeKeyRef.current === scopeKey) {
           processLine(buffer);
         }
       } catch (err: unknown) {
+        if (currentScopeKeyRef.current !== scopeKey) return;
         if ((err as Error)?.name === 'AbortError') {
-          updateConversationMessages(chatId, (msgs) =>
+          updateConversationMessages(scopeKey, chatId, (msgs) =>
             msgs.map((m) =>
               m.id === botMsgId && !m.content
                 ? { ...m, error: 'Generation stopped before any output was produced.' }
@@ -473,19 +526,23 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
           );
         } else {
           const message = err instanceof Error ? err.message : 'Network error during streaming.';
-          updateConversationMessages(chatId, (msgs) =>
+          updateConversationMessages(scopeKey, chatId, (msgs) =>
             msgs.map((m) => (m.id === botMsgId ? { ...m, error: message } : m))
           );
         }
       } finally {
-        abortCtrlRef.current = null;
-        setIsStreaming(false);
-        setStreamStatus(null);
+        if (abortCtrlRef.current === abortCtrl) {
+          abortCtrlRef.current = null;
+        }
+        if (currentScopeKeyRef.current === scopeKey) {
+          setIsStreaming(false);
+          setStreamStatus(null);
+        }
       }
     },
     [
       activePersona,
-      getAuthHeaders,
+      fetchAiWithAuthRetry,
       handleAiBillingError,
       isPro,
       priorityRouting,
@@ -499,8 +556,18 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
 
   const sendMessage = async (overridePrompt?: string) => {
     const promptToSend = (overridePrompt ?? inputPrompt).trim();
-    if (!promptToSend || isStreaming || !activeConversation) return;
+    if (
+      !promptToSend ||
+      isStreaming ||
+      !activeConversation ||
+      !authReady ||
+      !chatStorageKey ||
+      chatState.scopeKey !== chatStorageKey
+    ) {
+      return;
+    }
 
+    const scopeKey = chatStorageKey;
     const chatId = activeConversation.id;
     const userMsg: AssistantMessage = {
       id: makeId('msg'),
@@ -529,16 +596,24 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
       { role: 'user' as const, content: promptToSend },
     ];
 
-    updateConversationMessages(chatId, (msgs) => [...msgs, userMsg, botMsg], newTitle);
+    updateConversationMessages(scopeKey, chatId, (msgs) => [...msgs, userMsg, botMsg], newTitle);
     if (overridePrompt === undefined) {
       setInputPrompt('');
     }
 
-    await executeStream(chatId, historyPayload, botMsg.id);
+    await executeStream(scopeKey, chatId, historyPayload, botMsg.id);
   };
 
   const retryMessage = async (msgId: string) => {
-    if (isStreaming || !activeConversation) return;
+    if (
+      isStreaming ||
+      !activeConversation ||
+      !authReady ||
+      !chatStorageKey ||
+      chatState.scopeKey !== chatStorageKey
+    ) {
+      return;
+    }
     const targetIdx = activeConversation.messages.findIndex((m) => m.id === msgId);
     if (targetIdx < 0) return;
 
@@ -549,7 +624,8 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
 
     if (contextMsgs.length === 0) return;
 
-    updateConversationMessages(activeConversation.id, (msgs) =>
+    const scopeKey = chatStorageKey;
+    updateConversationMessages(scopeKey, activeConversation.id, (msgs) =>
       msgs.map((m) =>
         m.id === msgId
           ? {
@@ -564,7 +640,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
       )
     );
 
-    await executeStream(activeConversation.id, contextMsgs, msgId);
+    await executeStream(scopeKey, activeConversation.id, contextMsgs, msgId);
   };
 
   const handleCopyText = async (id: string, text: string) => {
@@ -595,7 +671,14 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file || !activeConversation || !requireProOrOpenModal('File & Bulk Notes Upload (5 cr)')) {
+    if (
+      !file ||
+      !activeConversation ||
+      !authReady ||
+      !chatStorageKey ||
+      chatState.scopeKey !== chatStorageKey ||
+      !requireProOrOpenModal('File & Bulk Notes Upload (5 cr)')
+    ) {
       return;
     }
     if (!/\.(txt|md|csv|json)$/i.test(file.name)) {
@@ -612,6 +695,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
       return;
     }
 
+    const scopeKey = chatStorageKey;
     const currentPrompt = inputPrompt.trim();
     const chatId = activeConversation.id;
     const userMsg: AssistantMessage = {
@@ -633,6 +717,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
     };
 
     updateConversationMessages(
+      scopeKey,
       chatId,
       (msgs) => [...msgs, userMsg, botMsg],
       activeConversation.messages.length === 0 ? `Audit: ${file.name}` : activeConversation.title
@@ -642,10 +727,8 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
     setStreamStatus(`Auditing ${file.name} against the Nepal catalog (5 credits)…`);
 
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch('/api/v1/ai/analyze-file', {
+      const res = await fetchAiWithAuthRetry('/api/v1/ai/analyze-file', {
         method: 'POST',
-        headers,
         body: JSON.stringify({
           fileName: file.name,
           content: textContent,
@@ -653,13 +736,14 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
           priorityRouting: Boolean(isPro && priorityRouting),
         }),
       });
+      if (currentScopeKeyRef.current !== scopeKey) return;
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok) {
         const handled = handleAiBillingError(res.status, data);
         const errMsg =
           (typeof data.error === 'string' ? data.error : null) ||
           `File analysis failed (HTTP ${res.status}).`;
-        updateConversationMessages(chatId, (msgs) =>
+        updateConversationMessages(scopeKey, chatId, (msgs) =>
           msgs.map((m) => (m.id === botMsgId ? { ...m, error: errMsg } : m))
         );
         if (!handled) showToast(errMsg, 'error');
@@ -679,7 +763,7 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
           ? (data.credits as { deducted: number }).deducted
           : 5;
 
-      updateConversationMessages(chatId, (msgs) =>
+      updateConversationMessages(scopeKey, chatId, (msgs) =>
         msgs.map((m) =>
           m.id === botMsgId
             ? {
@@ -693,13 +777,16 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
         )
       );
     } catch (err: unknown) {
+      if (currentScopeKeyRef.current !== scopeKey) return;
       const errMsg = err instanceof Error ? err.message : 'File analysis request failed.';
-      updateConversationMessages(chatId, (msgs) =>
+      updateConversationMessages(scopeKey, chatId, (msgs) =>
         msgs.map((m) => (m.id === botMsgId ? { ...m, error: errMsg } : m))
       );
     } finally {
-      setIsFileAnalyzing(false);
-      setStreamStatus(null);
+      if (currentScopeKeyRef.current === scopeKey) {
+        setIsFileAnalyzing(false);
+        setStreamStatus(null);
+      }
     }
   };
 
@@ -747,39 +834,42 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
             >
               {conv.title}
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (conv.id === activeChatId && isStreaming) {
-                  abortCtrlRef.current?.abort();
-                }
-                setConversations((prev) => {
-                  const filtered = prev.filter((c) => c.id !== conv.id);
-                  if (filtered.length === 0) {
-                    const fresh = createNewConversation();
-                    setActiveChatId(fresh.id);
-                    return [fresh];
+              <button
+                type="button"
+                onClick={() => {
+                  if (conv.id === activeChatId && isStreaming) {
+                    abortCtrlRef.current?.abort();
                   }
-                  if (conv.id === activeChatId) {
-                    setActiveChatId(filtered[0].id);
-                  }
-                  return filtered;
-                });
-              }}
-              aria-label={`Delete ${conv.title}`}
-              className={`p-1 rounded transition-colors ${
-                isActive
-                  ? 'text-slate-300 hover:text-white'
-                  : 'text-slate-400 hover:text-red-700 opacity-0 group-hover:opacity-100 focus:opacity-100'
-              }`}
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        );
-      })}
-    </div>
-  );
+                  if (!chatStorageKey) return;
+                  const scopeKey = chatStorageKey;
+                  setChatState((prev) => {
+                    if (prev.scopeKey !== scopeKey) return prev;
+                    const filtered = prev.items.filter((c) => c.id !== conv.id);
+                    if (filtered.length === 0) {
+                      const fresh = createNewConversation();
+                      setActiveChatId(fresh.id);
+                      return { scopeKey, items: [fresh] };
+                    }
+                    if (conv.id === activeChatId) {
+                      setActiveChatId(filtered[0].id);
+                    }
+                    return { scopeKey, items: filtered };
+                  });
+                }}
+                aria-label={`Delete ${conv.title}`}
+                className={`p-1 rounded transition-colors ${
+                  isActive
+                    ? 'text-slate-300 hover:text-white'
+                    : 'text-slate-400 hover:text-red-700 opacity-0 group-hover:opacity-100 focus:opacity-100'
+                }`}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    );
 
   return (
     <div className="max-w-[1240px] mx-auto px-4 sm:px-6 py-8">
@@ -809,8 +899,14 @@ export const AssistantView: React.FC<{ initialPrompt?: string }> = ({ initialPro
                 type="button"
                 onClick={() => {
                   if (isStreaming) abortCtrlRef.current?.abort();
+                  if (!chatStorageKey) return;
+                  const scopeKey = chatStorageKey;
                   const fresh = createNewConversation();
-                  setConversations((prev) => [fresh, ...prev].slice(0, 20));
+                  setChatState((prev) =>
+                    prev.scopeKey === scopeKey
+                      ? { scopeKey, items: [fresh, ...prev.items].slice(0, 20) }
+                      : { scopeKey, items: [fresh] }
+                  );
                   setActiveChatId(fresh.id);
                   setShowHistoryMobile(false);
                   setStreamStatus(null);

@@ -51,8 +51,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   initialMonth = 'all',
   initialMaxDays = 0,
 }) => {
-  const { destinations, reviews, profile, savedSlugs, toggleSaveDestination, navigate } = useApp();
-  const { getAuthHeaders, handleAiBillingError, syncBillingMeta, isPro } = useWallet();
+  const { user, destinations, reviews, profile, savedSlugs, toggleSaveDestination, navigate } = useApp();
+  const { fetchAiWithAuthRetry, handleAiBillingError, syncBillingMeta, isPro } = useWallet();
 
   const hasInitialFacet = Boolean(
     (initialRegion && initialRegion !== 'all') ||
@@ -80,6 +80,12 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const [aiSummary, setAiSummary] = useState<string | null>(null);
   const [aiExplanations, setAiExplanations] = useState<AiExplanation[]>([]);
   const [aiError, setAiError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setAiSummary(null);
+    setAiExplanations([]);
+    setAiError(null);
+  }, [user?.uid]);
 
   useEffect(() => {
     setQuery(initialQuery);
@@ -182,10 +188,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     setAiLoading(true);
     setAiError(null);
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch('/api/v1/ai/recommendations', {
+      const res = await fetchAiWithAuthRetry('/api/v1/ai/recommendations', {
         method: 'POST',
-        headers,
         body: JSON.stringify({
           query,
           region: region === 'all' ? undefined : region,

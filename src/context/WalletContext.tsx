@@ -78,7 +78,8 @@ interface WalletContextValue {
   openUpgradeModal: (trigger?: UpgradeModalTrigger) => void;
   closeUpgradeModal: () => void;
 
-  getAuthHeaders: () => Promise<Record<string, string>>;
+  getAuthHeaders: (forceRefresh?: boolean) => Promise<Record<string, string>>;
+  fetchAiWithAuthRetry: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   handleAiBillingError: (status: number, body: Partial<BillingErrorPayload>) => boolean;
   syncBillingMeta: (meta?: CreditSyncMeta | null) => void;
   requireProOrOpenModal: (featureName: string) => boolean;
@@ -151,6 +152,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const initAttemptedForUid = useRef<string | null>(null);
   const initInFlightForUid = useRef<string | null>(null);
   const autoClaimAttemptedForUid = useRef<string | null>(null);
+  const prevWalletUidRef = useRef<string | null>(null);
 
   // Refresh countdown clock every 60s
   useEffect(() => {
@@ -189,6 +191,20 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // Real-time wallet, upgrade requests, and Pro custom prompts
   useEffect(() => {
+    if (prevWalletUidRef.current !== uid) {
+      prevWalletUidRef.current = uid;
+      setWallet(null);
+      setUpgradeRequests([]);
+      setCustomPrompts([]);
+      setCreditNoticeBanner(null);
+      setUpgradeModal(null);
+      initAttemptedForUid.current = null;
+      initInFlightForUid.current = null;
+      autoClaimAttemptedForUid.current = null;
+      setWalletInitError(null);
+      setIsInitializingWallet(false);
+    }
+
     if (!authReady || !uid || !isVerifiedSignedIn) {
       setWallet(null);
       setWalletLoading(false);
@@ -626,11 +642,11 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const closeUpgradeModal = useCallback(() => setUpgradeModal(null), []);
 
-  const getAuthHeaders = useCallback(async (): Promise<Record<string, string>> => {
+  const getAuthHeaders = useCallback(async (forceRefresh = false): Promise<Record<string, string>> => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (auth.currentUser) {
       try {
-        const token = await auth.currentUser.getIdToken();
+        const token = await auth.currentUser.getIdToken(forceRefresh);
         if (token) headers.Authorization = `Bearer ${token}`;
       } catch {
         // fallback unauthenticated
@@ -638,6 +654,35 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     return headers;
   }, []);
+
+  const fetchAiWithAuthRetry = useCallback(
+    async (input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
+      const mergeHeaders = (authHeaders: Record<string, string>): Headers => {
+        const merged = new Headers(init.headers);
+        for (const [k, v] of Object.entries(authHeaders)) {
+          if (k.toLowerCase() === 'authorization') {
+            merged.set('Authorization', v);
+          } else if (!merged.has(k)) {
+            merged.set(k, v);
+          }
+        }
+        return merged;
+      };
+
+      const initialHeaders = await getAuthHeaders(false);
+      const res = await fetch(input, { ...init, headers: mergeHeaders(initialHeaders) });
+      if (res.status !== 401 || !auth.currentUser || init.signal?.aborted) {
+        return res;
+      }
+
+      const refreshedHeaders = await getAuthHeaders(true);
+      if (!refreshedHeaders.Authorization) {
+        return res;
+      }
+      return fetch(input, { ...init, headers: mergeHeaders(refreshedHeaders) });
+    },
+    [getAuthHeaders]
+  );
 
   const syncBillingMeta = useCallback((meta?: CreditSyncMeta | null) => {
     if (!meta) return;
@@ -732,6 +777,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       openUpgradeModal,
       closeUpgradeModal,
       getAuthHeaders,
+      fetchAiWithAuthRetry,
       handleAiBillingError,
       syncBillingMeta,
       requireProOrOpenModal,
@@ -763,6 +809,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       openUpgradeModal,
       closeUpgradeModal,
       getAuthHeaders,
+      fetchAiWithAuthRetry,
       handleAiBillingError,
       syncBillingMeta,
       requireProOrOpenModal,

@@ -792,3 +792,93 @@ test('7. Successful AI generation + 15 welcome bonus granted once + +3 daily all
   assert.equal(claim98.added, 2);
   assert.equal(claim98.nextFree, 100);
 });
+
+test('8. Signed-in credit gate retries transient Firestore read/init failures and 412 race', async () => {
+  setupTestEnv();
+  const store = new MockFirestoreRestStore();
+  const baseFetch = store.createFetch();
+
+  let walletGetAttempts = 0;
+  let walletInitAttempts = 0;
+
+  const flakyFetch: typeof fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    const method = (init?.method || 'GET').toUpperCase();
+
+    if (method === 'GET' && url.includes('/user_wallets/') && !url.includes('/reservations/')) {
+      walletGetAttempts += 1;
+      if (walletGetAttempts === 1) {
+        return new Response('Transient upstream 503', { status: 503 });
+      }
+    }
+
+    if (method === 'POST' && url.endsWith(':commit')) {
+      const parsed = JSON.parse(String(init?.body || '{}')) as {
+        writes?: Array<{ update?: { name?: string } }>;
+      };
+      const isWalletInit = parsed.writes?.every(
+        (w) => w.update?.name?.includes('/user_wallets/') && !w.update?.name?.includes('/reservations/')
+      );
+      if (isWalletInit) {
+        walletInitAttempts += 1;
+        if (walletInitAttempts === 1) {
+          throw new TypeError('Simulated transient socket timeout during wallet init');
+        }
+        if (walletInitAttempts === 2) {
+          // Simulate concurrent client init completing right before server commit (412 race)
+          store.seedWallet(TEST_USER.uid, { free: 15, paid: 0 });
+          return new Response('Precondition failed (already exists)', { status: 412 });
+        }
+      }
+    }
+
+    return baseFetch(input, init);
+  };
+
+  const res = await handleAssistantPost(
+    makeAssistantReq({ messages: [{ role: 'user', content: 'Plan Bandipur overnight' }] }),
+    {
+      creditDeps: {
+        ...makeCreditDeps(store),
+        fetchImpl: flakyFetch,
+      },
+      generateContent: async () => ({
+        modelUsed: 'gemini-2.5-flash',
+        response: { text: 'Spend an evening on Bandipur bazaar ridge.' } as never,
+      }),
+      skipRateLimit: true,
+    }
+  );
+
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { reply: string; credits: { deducted: number; creditsRemaining: number } };
+  assert.match(body.reply, /Bandipur/);
+  assert.equal(body.credits.deducted, 1);
+  assert.equal(body.credits.creditsRemaining, 14);
+  assert.equal(store.wallets.get(TEST_USER.uid)?.credits_balance, 14);
+});
+
+test('9. Firestore 401 during wallet read or reserve returns 401 AUTH_INVALID instead of 503', async () => {
+  setupTestEnv();
+  const store = new MockFirestoreRestStore();
+  const auth401Fetch: typeof fetch = async () =>
+    new Response(JSON.stringify({ error: { code: 401, message: 'Invalid credentials' } }), {
+      status: 401,
+    });
+
+  const gateRes = await checkAiCreditGate(
+    makeAssistantReq({ messages: [{ role: 'user', content: 'Hello Nepal' }] }),
+    { cost: 1, featureName: 'Travel Assistance' },
+    {
+      ...makeCreditDeps(store),
+      fetchImpl: auth401Fetch,
+    }
+  );
+
+  assert.equal(gateRes.ok, false);
+  if (!gateRes.ok) {
+    assert.equal(gateRes.status, 401);
+    assert.equal(gateRes.body.code, 'AUTH_INVALID');
+  }
+});
+

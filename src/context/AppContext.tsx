@@ -35,7 +35,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { clearLocalUserStorage } from '../lib/accountCleanup.ts';
+import { clearLegacyAssistantChatStorage, clearLocalUserStorage } from '../lib/accountCleanup.ts';
 import {
   safeExternalHttpUrl,
   safeImageUrl,
@@ -70,6 +70,7 @@ import {
 } from '../lib/firebase.ts';
 import {
   clearOfflineQueue,
+  clearOfflineTrips,
   deleteOfflineDestination,
   deleteOfflineTrip,
   deleteQueuedAction,
@@ -386,6 +387,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [profile, setProfile] = useState<UserProfile | null>(null);
 
   const authBusyRef = useRef(false);
+  const prevAuthUidRef = useRef<string | null>(null);
   const profileEnsurePromiseRef = useRef<{
     uid: string;
     promise: Promise<{ isNewUser: boolean }>;
@@ -449,9 +451,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Auth listener
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (nextUser) => {
-      setUser(nextUser);
-      setAuthReady(true);
-      if (!nextUser) {
+      const nextUid = nextUser?.uid ?? null;
+      const prevUid = prevAuthUidRef.current;
+      if (prevUid !== nextUid) {
+        prevAuthUidRef.current = nextUid;
+        profileEnsurePromiseRef.current = null;
         setAdminDocExists(false);
         setProfile(null);
         setTrips([]);
@@ -459,7 +463,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setFsOwnedBusinesses([]);
         setFsAllBusinesses([]);
         setAuditLogs([]);
+        setFsAdminStories([]);
+        setAdminStoryComments([]);
+        setAdminContactRequests([]);
+        setAdminFeedbackSubmissions([]);
+        if (prevUid !== null) {
+          setActivePlannerTrip(null);
+        }
       }
+      setUser(nextUser);
+      setAuthReady(true);
     });
     return unsub;
   }, []);
@@ -1096,10 +1109,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const signOutUser = useCallback(async () => {
     clearPendingAuthRedirect();
+    clearLegacyAssistantChatStorage();
     profileEnsurePromiseRef.current = null;
+    setActivePlannerTrip(null);
+    await Promise.all([
+      clearOfflineTrips().catch(() => {}),
+      clearOfflineQueue().catch(() => {}),
+    ]);
+    await refreshOfflineVault().catch(() => {});
     await signOut(auth);
     showToast('Signed out.', 'neutral');
-  }, [showToast]);
+  }, [refreshOfflineVault, showToast]);
 
   const saveUserProfile = useCallback(
     async (patch: Partial<UserProfile>) => {
@@ -1174,6 +1194,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!auth.currentUser) {
         throw new Error('Sign in with Google to delete your account.');
       }
+      const deletedUid = auth.currentUser.uid;
       try {
         const tokenRes = await getIdTokenResult(auth.currentUser);
         const authMs = tokenRes.authTime ? Date.parse(tokenRes.authTime) : 0;
@@ -1216,7 +1237,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           throw new Error(message);
         }
 
-        await clearLocalUserStorage();
+        await clearLocalUserStorage(deletedUid);
         setProfile(null);
         setTrips([]);
         setSavedRecords([]);

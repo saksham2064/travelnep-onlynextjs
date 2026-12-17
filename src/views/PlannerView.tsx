@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -60,7 +60,7 @@ export const PlannerView: React.FC<{ addSlug?: string }> = ({ addSlug }) => {
   } = useApp();
   const {
     isPro,
-    getAuthHeaders,
+    fetchAiWithAuthRetry,
     handleAiBillingError,
     syncBillingMeta,
     requireProOrOpenModal,
@@ -108,11 +108,34 @@ export const PlannerView: React.FC<{ addSlug?: string }> = ({ addSlug }) => {
   const [stopQuery, setStopQuery] = useState('');
   const [stopRegion, setStopRegion] = useState('all');
 
+  const prevPlannerUidRef = useRef<string | null>(null);
+
   useEffect(() => {
     const initialStart = defaultStartDate();
     setStartDate((prev) => prev || initialStart);
     setEndDate((prev) => prev || addDaysIso(initialStart, 4));
   }, []);
+
+  useEffect(() => {
+    const currentUid = user?.uid ?? null;
+    const prevUid = prevPlannerUidRef.current;
+    if (prevUid !== currentUid) {
+      prevPlannerUidRef.current = currentUid;
+      if (prevUid !== null) {
+        setTripId('');
+        setTitle('Autumn Annapurna & Valley Loop');
+        setStartLocation('Kathmandu');
+        setSpecialRequirements('');
+        setDays([]);
+        setStagedDraft(null);
+        setAiError(null);
+        setAddingActDay(null);
+      } else {
+        setStagedDraft(null);
+        setAiError(null);
+      }
+    }
+  }, [user?.uid]);
 
   useEffect(() => {
     if (!addSlug) return;
@@ -222,10 +245,8 @@ export const PlannerView: React.FC<{ addSlug?: string }> = ({ addSlug }) => {
     setGenerating(true);
     setAiError(null);
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch('/api/v1/ai/itinerary', {
+      const res = await fetchAiWithAuthRetry('/api/v1/ai/itinerary', {
         method: 'POST',
-        headers,
         body: JSON.stringify({
           title,
           startLocation,
@@ -267,10 +288,8 @@ export const PlannerView: React.FC<{ addSlug?: string }> = ({ addSlug }) => {
     setRegenDayBusy(dayNumber);
     setAiError(null);
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch('/api/v1/ai/itinerary', {
+      const res = await fetchAiWithAuthRetry('/api/v1/ai/itinerary', {
         method: 'POST',
-        headers,
         body: JSON.stringify({
           title,
           startLocation,

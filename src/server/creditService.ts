@@ -200,41 +200,52 @@ async function verifyActiveFirebaseSession(
   fetchImpl: typeof fetch
 ): Promise<{ ok: true; emailVerified: boolean; email?: string } | { ok: false }> {
   if (!apiKey) return { ok: false };
-  try {
-    const res = await fetchImpl(
-      `${GOOGLE_IDENTITY_LOOKUP_URL}?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken: token }),
-        signal: AbortSignal.timeout(5000),
-      }
-    );
-    if (!res.ok) {
-      return { ok: false };
-    }
-    const json = (await res.json()) as { users?: IdentityLookupUser[] };
-    const account = Array.isArray(json.users) ? json.users[0] : undefined;
-    if (!account || account.localId !== expectedUid || account.disabled === true) {
-      return { ok: false };
-    }
-
-    if (account.validSince !== undefined && account.validSince !== null) {
-      const validSinceSec = Number(account.validSince);
-      if (Number.isFinite(validSinceSec) && validSinceSec > 0 && tokenIatSec < validSinceSec) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetchImpl(
+        `${GOOGLE_IDENTITY_LOOKUP_URL}?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken: token }),
+          signal: AbortSignal.timeout(8000),
+        }
+      );
+      if (!res.ok) {
+        if ((res.status === 429 || res.status >= 500) && attempt === 0) {
+          await new Promise((r) => setTimeout(r, 80));
+          continue;
+        }
         return { ok: false };
       }
-    }
+      const json = (await res.json()) as { users?: IdentityLookupUser[] };
+      const account = Array.isArray(json.users) ? json.users[0] : undefined;
+      if (!account || account.localId !== expectedUid || account.disabled === true) {
+        return { ok: false };
+      }
 
-    return {
-      ok: true,
-      emailVerified: account.emailVerified === true,
-      email: typeof account.email === 'string' ? account.email : undefined,
-    };
-  } catch {
-    // Fail closed if Firebase Auth session status / revocation cannot be verified
-    return { ok: false };
+      if (account.validSince !== undefined && account.validSince !== null) {
+        const validSinceSec = Number(account.validSince);
+        if (Number.isFinite(validSinceSec) && validSinceSec > 0 && tokenIatSec < validSinceSec) {
+          return { ok: false };
+        }
+      }
+
+      return {
+        ok: true,
+        emailVerified: account.emailVerified === true,
+        email: typeof account.email === 'string' ? account.email : undefined,
+      };
+    } catch {
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 80));
+        continue;
+      }
+      // Fail closed if Firebase Auth session status / revocation cannot be verified
+      return { ok: false };
+    }
   }
+  return { ok: false };
 }
 
 /**
@@ -672,6 +683,31 @@ export async function userOwnsBusinessImageInFirestore(
   });
 }
 
+class FirestoreRestError extends Error {
+  readonly status?: number;
+  readonly transient: boolean;
+
+  constructor(message: string, status?: number, transient = false) {
+    super(message);
+    this.name = 'FirestoreRestError';
+    this.status = status;
+    this.transient = transient;
+  }
+}
+
+function isTransientFirestoreStatus(status: number): boolean {
+  return status === 408 || status === 409 || status === 412 || status === 429 || status >= 500;
+}
+
+function isTransientFirestoreError(err: unknown): boolean {
+  if (err instanceof FirestoreRestError) {
+    return err.transient;
+  }
+  return true;
+}
+
+const FIRESTORE_REST_TIMEOUT_MS = 10_000;
+
 export async function readWalletRest(
   user: VerifiedFirebaseUser,
   fetchImpl: typeof fetch = fetch
@@ -679,7 +715,7 @@ export async function readWalletRest(
   const url = `${firestoreBaseUrl()}/user_wallets/${encodeURIComponent(user.uid)}`;
   const res = await fetchImpl(url, {
     headers: { Authorization: `Bearer ${user.rawToken}` },
-    signal: AbortSignal.timeout(5000),
+    signal: AbortSignal.timeout(FIRESTORE_REST_TIMEOUT_MS),
   });
   if (res.status === 404) {
     return {
@@ -694,7 +730,11 @@ export async function readWalletRest(
   }
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
-    throw new Error(`Wallet read failed (${res.status}): ${detail.slice(0, 180)}`);
+    throw new FirestoreRestError(
+      `Wallet read failed (${res.status}): ${detail.slice(0, 240)}`,
+      res.status,
+      isTransientFirestoreStatus(res.status)
+    );
   }
   const doc = (await res.json()) as FirestoreDoc;
   const f = doc.fields || {};
@@ -752,19 +792,28 @@ export async function initializeWalletRest(
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(5000),
+    signal: AbortSignal.timeout(FIRESTORE_REST_TIMEOUT_MS),
   });
 
   if (res.status !== 200 && res.status !== 409) {
     const text = await res.text().catch(() => '');
-    throw new Error(`Wallet init failed (${res.status}): ${text.slice(0, 180)}`);
+    throw new FirestoreRestError(
+      `Wallet init failed (${res.status}): ${text.slice(0, 240)}`,
+      res.status,
+      isTransientFirestoreStatus(res.status)
+    );
   }
 
-  const snap = await readWalletRest(user, fetchImpl);
-  if (!snap.exists) {
-    throw new Error('Wallet document was not found after initialization.');
+  for (let readTry = 0; readTry < 3; readTry++) {
+    const snap = await readWalletRest(user, fetchImpl);
+    if (snap.exists) {
+      return snap;
+    }
+    if (readTry < 2) {
+      await new Promise((r) => setTimeout(r, 40 * (readTry + 1)));
+    }
   }
-  return snap;
+  throw new FirestoreRestError('Wallet document was not found after initialization.', 409, true);
 }
 
 async function readReservationRest(
@@ -775,14 +824,18 @@ async function readReservationRest(
   const url = `${firestoreBaseUrl()}/user_wallets/${encodeURIComponent(user.uid)}/reservations/${encodeURIComponent(reservationId)}`;
   const res = await fetchImpl(url, {
     headers: { Authorization: `Bearer ${user.rawToken}` },
-    signal: AbortSignal.timeout(5000),
+    signal: AbortSignal.timeout(FIRESTORE_REST_TIMEOUT_MS),
   });
   if (res.status === 404) {
     return { exists: false, status: null, cost: 0, from_free: 0, from_paid: 0 };
   }
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
-    throw new Error(`Reservation read failed (${res.status}): ${detail.slice(0, 180)}`);
+    throw new FirestoreRestError(
+      `Reservation read failed (${res.status}): ${detail.slice(0, 240)}`,
+      res.status,
+      isTransientFirestoreStatus(res.status)
+    );
   }
   const doc = (await res.json()) as FirestoreDoc;
   const f = doc.fields || {};
@@ -833,7 +886,7 @@ type AtomicReserveOutcome =
     }
   | {
       ok: false;
-      status: 402 | 409 | 503;
+      status: 401 | 402 | 409 | 503;
       body: BillingErrorPayload;
     };
 
@@ -855,6 +908,8 @@ async function reserveUserCreditsAtomic(
   const featureLabel = (options.featureName || 'Nepal Companion AI').slice(0, 120);
   const admin = await checkIsAdmin(user);
 
+  let idempotencyChecked = false;
+
   for (let attempt = 0; attempt < MAX_RESERVE_ATTEMPTS; attempt++) {
     let snap: WalletSnapshot;
     try {
@@ -863,7 +918,24 @@ async function reserveUserCreditsAtomic(
         snap = await initializeWalletRest(user, 'USD', fetchImpl);
       }
     } catch (err) {
-      console.error('[creditService] Wallet read/init error during reserve:', err);
+      if (err instanceof FirestoreRestError && err.status === 401) {
+        return {
+          ok: false,
+          status: 401,
+          body: {
+            error: 'Your sign-in session could not be verified. Please sign in again with Google.',
+            code: 'AUTH_INVALID',
+          },
+        };
+      }
+      if (isTransientFirestoreError(err) && attempt < MAX_RESERVE_ATTEMPTS - 1) {
+        await backoffMs(attempt);
+        continue;
+      }
+      console.error(
+        `[creditService] Wallet read/init error during reserve (attempt ${attempt + 1}/${MAX_RESERVE_ATTEMPTS}):`,
+        err instanceof Error ? err.message : err
+      );
       return {
         ok: false,
         status: 503,
@@ -893,7 +965,7 @@ async function reserveUserCreditsAtomic(
       };
     }
 
-    if (hasClientIdempotencyKey && attempt === 0) {
+    if (hasClientIdempotencyKey && !idempotencyChecked) {
       try {
         const existingRes = await readReservationRest(user, reservationId, fetchImpl);
         if (existingRes.exists) {
@@ -909,8 +981,23 @@ async function reserveUserCreditsAtomic(
             },
           };
         }
+        idempotencyChecked = true;
       } catch (err) {
-        console.error('[creditService] Idempotency reservation check error:', err);
+        if (err instanceof FirestoreRestError && err.status === 401) {
+          return {
+            ok: false,
+            status: 401,
+            body: {
+              error: 'Your sign-in session could not be verified. Please sign in again with Google.',
+              code: 'AUTH_INVALID',
+            },
+          };
+        }
+        if (isTransientFirestoreError(err) && attempt < MAX_RESERVE_ATTEMPTS - 1) {
+          await backoffMs(attempt);
+          continue;
+        }
+        console.error('[creditService] Idempotency reservation check error:', err instanceof Error ? err.message : err);
         return {
           ok: false,
           status: 503,
@@ -999,9 +1086,13 @@ async function reserveUserCreditsAtomic(
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(FIRESTORE_REST_TIMEOUT_MS),
       });
     } catch (err) {
+      if (attempt < MAX_RESERVE_ATTEMPTS - 1) {
+        await backoffMs(attempt);
+        continue;
+      }
       console.error('[creditService] Reservation commit network error:', err);
       return {
         ok: false,
@@ -1025,6 +1116,17 @@ async function reserveUserCreditsAtomic(
         nextFree: split.nextFree,
         nextPaid: split.nextPaid,
         nextTotal: split.nextTotal,
+      };
+    }
+
+    if (res.status === 401) {
+      return {
+        ok: false,
+        status: 401,
+        body: {
+          error: 'Your sign-in session could not be verified. Please sign in again with Google.',
+          code: 'AUTH_INVALID',
+        },
       };
     }
 
@@ -1053,6 +1155,11 @@ async function reserveUserCreditsAtomic(
         await backoffMs(attempt);
         continue;
       }
+    }
+
+    if (isTransientFirestoreStatus(res.status) && attempt < MAX_RESERVE_ATTEMPTS - 1) {
+      await backoffMs(attempt);
+      continue;
     }
 
     const detail = await res.text().catch(() => '');
@@ -1132,7 +1239,7 @@ async function settleUserReservation(
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(4000),
+        signal: AbortSignal.timeout(FIRESTORE_REST_TIMEOUT_MS),
       });
 
       if (res.ok) {
@@ -1242,7 +1349,7 @@ async function refundUserCreditsAtomic(
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(FIRESTORE_REST_TIMEOUT_MS),
       });
 
       if (res.ok) {
